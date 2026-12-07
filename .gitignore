@@ -1,0 +1,8 @@
+.pio/
+.vscode/
+*.pyc
+__pycache__/
+# never commit credentials or personal locations
+include/secrets.h
+data/map.bin
+tools/cache/
