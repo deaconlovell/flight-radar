@@ -43,10 +43,10 @@ void printBoot() {
 }
 
 void printStatus() {
-  Serial.printf("[sys] up %s  heap free %lu KB (min %lu)  PSRAM free %lu KB  fps %.1f\n",
+  Serial.printf("[sys] up %s  heap free %lu KB (min %lu)  PSRAM free %lu KB  fps %.1f (frame %.1f ms, push %.1f ms)\n",
                 uptime().c_str(), (unsigned long)ESP.getFreeHeap() / 1024,
                 (unsigned long)ESP.getMinFreeHeap() / 1024, (unsigned long)ESP.getFreePsram() / 1024,
-                Display::fps());
+                Display::fps(), Display::frameMs(), Display::pushMs());
 }
 
 String uptime() {

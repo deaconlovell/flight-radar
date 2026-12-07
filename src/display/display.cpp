@@ -24,8 +24,15 @@ bool begin() {
   return true;
 }
 
+static uint32_t s_pushUs = 0, s_frameUs = 0, s_lastPresentUs = 0;
+
 void present() {
+  uint32_t t0 = micros();
   fb.pushSprite(0, 0);
+  uint32_t t1 = micros();
+  s_pushUs = (s_pushUs * 7 + (t1 - t0)) / 8;
+  if (s_lastPresentUs) s_frameUs = (s_frameUs * 7 + (t1 - s_lastPresentUs)) / 8;
+  s_lastPresentUs = t1;
   s_frames++;
   uint32_t now = millis();
   if (now - s_fpsT0 >= 1000) {
@@ -36,4 +43,6 @@ void present() {
 }
 
 float fps() { return s_fps; }
+float pushMs() { return s_pushUs / 1000.0f; }
+float frameMs() { return s_frameUs / 1000.0f; }
 }  // namespace Display

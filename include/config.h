@@ -1,7 +1,7 @@
 #pragma once
 // All hardware pins and tunables live here. No credentials or locations in this file.
 
-#define FW_VERSION "0.1.0-stage1"
+#define FW_VERSION "0.2.0-stage2"
 
 // ---------------- Display (GC9A01 240x240, SPI, no MISO, no backlight) ----------------
 #define TFT_SCLK 4
@@ -32,6 +32,32 @@
 // ---------------- Onboard RGB LED ----------------
 #define LED_RGB_PIN 48          // WS2812 on SuperMini (to be verified)
 #define LED_BRIGHTNESS 24       // 0..255, it is inside the case
+
+// ---------------- Radar / UI ----------------
+#define RANGE_COUNT 6
+static constexpr float RANGES_NM[RANGE_COUNT] = {2, 5, 10, 25, 50, 100};
+#define DEFAULT_RANGE_IDX 2     // 10 nm
+#define RANGE_PX 86             // radius of the outer range ring in pixels
+#define SWEEP_PERIOD_MS 4000
+#define LAYER_COUNT 5
+#define IDLE_TIMEOUT_MS 60000   // menus/settings return to radar
+#define TOAST_MS 1500
+#define EMERGENCY_FLASH_MS 250
+#define SETTINGS_SAVE_DELAY_MS 3000
+
+// ---------------- Aircraft ----------------
+#define MAX_AIRCRAFT 80
+#define TRAIL_POINTS 24
+#define EASE_MS 1500            // glide time toward a fresh reported position
+#define STALE_POS_S 60          // drop aircraft whose position is older than this
+#define GROUND_AUTO_MAX_NM 10   // "Auto" ground visibility: only at ranges <= this
+
+// ---------------- Simulator (stage 2 demo data) ----------------
+#define SIM_ENABLED 1
+#define SIM_HOME_LAT 41.8781f   // demo centre only; the real home is set in setup (stage 3)
+#define SIM_HOME_LON -87.6298f
+#define SIM_AIRCRAFT 32
+#define SIM_POLL_MS 9000
 
 // ---------------- Misc ----------------
 #define SERIAL_BAUD 115200

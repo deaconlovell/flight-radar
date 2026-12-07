@@ -13,6 +13,7 @@ static volatile int32_t s_acc = 0;
 static volatile int32_t s_steps = 0;     // pending detent steps (unreversed)
 static volatile int32_t s_stepsTotal = 0;
 static volatile uint8_t s_prev = 3;
+static volatile int8_t s_lastDir = 1;
 static volatile uint32_t s_lastEdgeMs = 0;
 static volatile uint8_t s_spd = ENC_STEPS_PER_DETENT;
 static bool s_reversed = ENC_REVERSED;
@@ -26,6 +27,9 @@ static void IRAM_ATTR encIsr() {
   portENTER_CRITICAL_ISR(&s_mux);
   uint8_t s = readAB();
   int8_t d = QDEC[(s_prev << 2) | s];
+  // both bits changed = an edge was missed; assume it continued in the last direction
+  if (!d && (s_prev ^ s) == 3) d = 2 * s_lastDir;
+  else if (d) s_lastDir = d;
   s_prev = s;
   if (d) {
     s_raw += d;
