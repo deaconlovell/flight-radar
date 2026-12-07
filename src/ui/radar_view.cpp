@@ -250,7 +250,7 @@ void drawEmergencyRim(LGFX_Sprite& fb, uint32_t now) {
     Aircraft* a = AircraftStore::slot(i);
     if (!a || !a->isEmergency()) continue;
     float ang = (a->brg - g_set.facing) * DEG_TO_RAD;
-    fb.fillCircle(CX + 108 * sinf(ang), CY - 108 * cosf(ang), 5, ec);
+    fb.fillCircle(CX + 98 * sinf(ang), CY - 98 * cosf(ang), 5, ec);  // just outside the safe circle
   }
 }
 }  // namespace RadarView

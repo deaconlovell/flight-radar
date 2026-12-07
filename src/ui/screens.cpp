@@ -52,47 +52,91 @@ class MenuScreen : public Screen {
   int _target = 0;
   float _pos = 0;
   uint32_t _last = 0;
+  LGFX_Sprite _snap;       // dimmed radar captured when the menu opens
+  bool _snapValid = false;
 
   int index() const { return ((_target % N) + N) % N; }
 
  public:
-  void enter() override { _pos = _target; _last = millis(); }
+  void enter() override {
+    _pos = _target;
+    _last = millis();
+    _snapValid = false;
+    if (!_snap.getBuffer()) {
+      _snap.setPsram(true);
+      _snap.setColorDepth(16);
+      _snap.createSprite(SCREEN_W, SCREEN_H);
+    }
+  }
+  void leave() override { _snapValid = false; }
   void onRotate(int steps) override { _target += steps; }
   void onPress() override { UI::go(IDS[index()]); }
 
   void draw(LGFX_Sprite& fb, uint32_t now) override {
     float dt = (now - _last) / 1000.0f;
     _last = now;
-    _pos += (_target - _pos) * min(1.0f, dt * 14);
-
+    _pos += (_target - _pos) * min(1.0f, dt * 12);
     const Theme& t = Themes::cur();
-    RadarView::draw(fb, now, g_set.layer);
-    G::dim(fb);
-    if (t.bg > 0x808080) G::dim(fb);  // light themes need more dimming for contrast
 
-    const int ringR = 68, ccy = CY + 6;
-    uint16_t bg = G::c(t.panel);
+    // Background: the radar frozen at the moment the menu opened (cheap to redraw)
+    if (_snapValid) {
+      memcpy(fb.getBuffer(), _snap.getBuffer(), SCREEN_W * SCREEN_H * 2);
+    } else {
+      RadarView::draw(fb, now, g_set.layer);
+      G::dim(fb);
+      if (t.bg > 0x808080) G::dim(fb);  // light themes need more dimming for contrast
+      if (_snap.getBuffer()) {
+        memcpy(_snap.getBuffer(), fb.getBuffer(), SCREEN_W * SCREEN_H * 2);
+        _snapValid = true;
+      }
+    }
+
+    // 3D carousel: icons on a ring seen from slightly above; selected one front and centre
+    const float rx = 70, lift = 22;  // ring half-width, how far back items rise
+    const int frontY = CY - 12;
+    fb.drawEllipse(CX, frontY - lift, rx, lift, G::cm(t.panel, t.ring, 0.6f));
+
+    struct Item { int i; float z, x, y, r; };
+    Item it[N];
     for (int i = 0; i < N; i++) {
       float rel = i - _pos;
       rel -= N * floorf((rel + N / 2.0f) / N);
-      float ar = fabsf(rel);
       float a = rel * (360.0f / N) * DEG_TO_RAD;
-      int x = CX + ringR * sinf(a), y = ccy - ringR * cosf(a);
-      float near = 1.0f - min(1.0f, ar);
-      int r = 10 + 7 * near;
-      bool sel = ar < 0.5f;
-      if (sel) {
-        fb.fillRoundRect(x - r - 6, y - r - 6, 2 * r + 12, 2 * r + 12, 8, bg);
-        fb.drawRoundRect(x - r - 6, y - r - 6, 2 * r + 12, 2 * r + 12, 8, G::c(t.highlight));
-        fb.drawRoundRect(x - r - 5, y - r - 5, 2 * r + 10, 2 * r + 10, 7, G::c(t.highlight));
-      } else {
-        fb.fillCircle(x, y, r + 5, bg);
-      }
-      uint16_t col = sel ? G::c(t.highlight) : G::cm(t.panel, t.text, 0.45f + 0.4f * (1 - ar / 3));
-      G::icon(fb, i, x, y, r, col, bg);
+      float z = cosf(a);                   // 1 = front, -1 = back
+      float depth = (z + 1) * 0.5f;
+      it[i] = {i, z, CX + rx * sinf(a), frontY - lift * (1 - z), 8 + 20 * depth * depth};
     }
-    G::textBox(fb, LABELS[index()], CX, CY + 16, &fonts::FreeSansBold9pt7b, G::c(t.text),
-               G::c(t.panel), G::c(t.highlight), 12, 5);
+    // paint back to front
+    for (int a = 1; a < N; a++)
+      for (int b = a; b > 0 && it[b].z < it[b - 1].z; b--) std::swap(it[b], it[b - 1]);
+
+    uint16_t panel = G::c(t.panel);
+    for (int k = 0; k < N; k++) {
+      const Item& m = it[k];
+      float depth = (m.z + 1) * 0.5f;
+      int x = lroundf(m.x), y = lroundf(m.y), r = lroundf(m.r);
+      bool sel = k == N - 1 && m.z > 0.85f;
+      if (sel) {
+        int h = r + 9;
+        fb.fillRoundRect(x - h, y - h, 2 * h, 2 * h, 10, panel);
+        fb.drawRoundRect(x - h, y - h, 2 * h, 2 * h, 10, G::c(t.highlight));
+        fb.drawRoundRect(x - h + 1, y - h + 1, 2 * h - 2, 2 * h - 2, 9, G::c(t.highlight));
+        G::icon(fb, m.i, x, y, r, G::c(t.highlight), panel);
+      } else {
+        uint16_t disc = G::cm(t.bg, t.panel, 0.4f + 0.6f * depth);
+        fb.fillCircle(x, y, r + 5, disc);
+        G::icon(fb, m.i, x, y, r, G::cm(t.panel, t.text, 0.25f + 0.6f * depth), disc);
+      }
+    }
+
+    G::textBox(fb, LABELS[index()], CX, CY + 42, &fonts::FreeSansBold9pt7b, G::c(t.text),
+               G::c(t.panel), G::c(t.highlight), 14, 5);
+    // position dots
+    for (int i = 0; i < N; i++) {
+      int x = CX - (N - 1) * 6 + i * 12;
+      if (i == index()) fb.fillCircle(x, CY + 68, 3, G::c(t.highlight));
+      else fb.fillCircle(x, CY + 68, 2, G::cm(t.panel, t.dim, 0.7f));
+    }
   }
 };
 
