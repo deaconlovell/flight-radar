@@ -8,6 +8,7 @@ enum SpdUnit : uint8_t { SPD_KT, SPD_MPH, SPD_KMH };
 enum SweepMode : uint8_t { SWEEP_THEME, SWEEP_ON, SWEEP_OFF };
 enum GroundVis : uint8_t { GROUND_ALWAYS, GROUND_NEVER, GROUND_AUTO, GROUND_ALTERNATE };
 enum GroundStyle : uint8_t { GSTYLE_FADED, GSTYLE_OUTLINE, GSTYLE_DOT };
+enum PendingLoc : uint8_t { PEND_NONE, PEND_SEARCH, PEND_IP };
 
 struct AppSettings {
   // persisted
@@ -19,6 +20,15 @@ struct AppSettings {
   bool encReversed = ENC_REVERSED;
   uint8_t sweep = SWEEP_THEME;
   uint8_t groundVis = GROUND_AUTO, groundStyle = GSTYLE_FADED;
+  uint8_t refreshSec = DEFAULT_REFRESH_S;
+  bool setupDone = false;
+  // home location
+  bool hasHome = false;
+  float homeLat = 0, homeLon = 0;
+  char homeName[64] = "";
+  // location typed in the setup portal, resolved once online
+  uint8_t pendMode = PEND_NONE;
+  char pendQuery[96] = "";
   // session only
   uint8_t rangeIdx = DEFAULT_RANGE_IDX;
 };
@@ -30,6 +40,16 @@ void load();                 // from NVS
 void touch();                // mark dirty; saved a few seconds later (flash wear)
 void loop(uint32_t now);
 void saveNow();
+
+void setHome(float lat, float lon, const char* name);
+uint32_t homeVersion();      // increments whenever the home location changes
+
+String wifiSsid();
+String wifiPass();
+bool hasWifi();
+void setWifi(const String& ssid, const String& pass);
+void clearWifi();
+void factoryReset();         // erase everything and restart
 }  // namespace Settings
 
 namespace Units {
@@ -40,3 +60,6 @@ const char* distName(uint8_t u);
 const char* altName(uint8_t u);
 const char* spdName(uint8_t u);
 }  // namespace Units
+
+// Lenient "41.8781, -87.6298" parser (also accepts spaces, N/S/E/W, degree signs).
+bool parseCoords(const char* text, float& lat, float& lon);

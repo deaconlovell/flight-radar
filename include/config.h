@@ -1,7 +1,7 @@
 #pragma once
 // All hardware pins and tunables live here. No credentials or locations in this file.
 
-#define FW_VERSION "0.2.0-stage2"
+#define FW_VERSION "0.3.0-stage3"
 
 // ---------------- Display (GC9A01 240x240, SPI, no MISO, no backlight) ----------------
 #define TFT_SCLK 4
@@ -58,6 +58,20 @@ static constexpr float RANGES_NM[RANGE_COUNT] = {2, 5, 10, 25, 50, 100};
 #define SIM_HOME_LON -87.6298f
 #define SIM_AIRCRAFT 32
 #define SIM_POLL_MS 9000
+
+// ---------------- Network ----------------
+#define HOSTNAME "flightradar"            // http://flightradar.local
+#define AP_SSID "FlightRadar-Setup"       // open setup network
+#define AP_IP_BYTES 192, 168, 73, 1       // uncommon subnet: must not clash with home routers (192.168.0/1/4.x)
+#define USER_AGENT "FlightRadar-ESP32/" FW_VERSION " (desk flight radar gadget)"
+#define WIFI_CONNECT_TIMEOUT_MS 20000     // a newly entered network must join within this
+#define WIFI_LOST_PORTAL_MS 120000        // saved network missing this long -> reopen setup portal
+#define WIFI_RETRY_MS 30000
+#define WIFI_RESTART_AFTER_MS (30UL * 60 * 1000)  // self-restart if offline this long
+#define PORTAL_LINGER_MS 120000           // keep the portal up after success so the phone sees it
+#define DEFAULT_REFRESH_S 9
+#define MIN_REFRESH_S 8
+#define NTP_SERVER "pool.ntp.org"
 
 // ---------------- Misc ----------------
 #define SERIAL_BAUD 115200

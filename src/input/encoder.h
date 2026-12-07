@@ -10,6 +10,7 @@ void poll();                 // call every loop: button debounce + burst measure
 int takeSteps();             // net detent steps since last call (+ = clockwise after reversal)
 Button takeButton();         // next queued button event
 bool isPressed();
+uint32_t heldMs();           // how long the button has been held (0 if released)
 
 void setReversed(bool r);
 bool reversed();

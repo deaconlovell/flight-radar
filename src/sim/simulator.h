@@ -5,4 +5,5 @@
 namespace Sim {
 void begin(float homeLat, float homeLon);
 void loop(uint32_t now);
+void setHome(float homeLat, float homeLon);  // re-centre the fake traffic
 }  // namespace Sim

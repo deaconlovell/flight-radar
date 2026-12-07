@@ -4,9 +4,13 @@
 #include "settings/settings.h"
 #include "model/aircraft.h"
 #include "model/geo.h"
+#include "net/net.h"
 
 namespace Status {
-State get() { return SIM_ENABLED ? SIM : OK; }  // real states arrive with live data (stage 4)
+State get() {
+  if (!Net::online()) return NO_WIFI;
+  return SIM_ENABLED ? SIM : OK;  // fetch OK/stale/error arrive with live data (stage 4)
+}
 }
 
 namespace RadarView {

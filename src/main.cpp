@@ -1,5 +1,5 @@
 // Flight Radar — main loop.
-// Stage 2: UI framework with simulated aircraft.
+// Stage 3: setup portal, wizard, web settings, OTA (aircraft still simulated).
 // Serial commands: i = system info, r = reverse encoder, 1/2/4 = encoder steps per click, l = LED test.
 
 #include <Arduino.h>
@@ -12,6 +12,10 @@
 #include "sim/simulator.h"
 #include "ui/radar_view.h"
 #include "ui/ui.h"
+#include "ui/flow.h"
+#include "net/net.h"
+#include "net/worker.h"
+#include "web/web.h"
 
 static void handleSerial() {
   while (Serial.available()) {
@@ -63,6 +67,11 @@ void setup() {
   Sim::begin(SIM_HOME_LAT, SIM_HOME_LON);
 #endif
   UI::begin();
+  Net::begin();
+  Worker::begin();
+  Web::begin();
+  Web::setOtaDraw(UI::drawOta);
+  Flow::begin();
 
   SysInfo::printBoot();
   if (!fbOk) Serial.println("!! frame buffer allocation in PSRAM failed");
@@ -77,6 +86,9 @@ void loop() {
 #if SIM_ENABLED
   Sim::loop(now);
 #endif
+  Net::loop(now);
+  Web::loop();
+  Flow::loop(now);
   AircraftStore::update(now);
   UI::loop(now);
   Settings::loop(now);

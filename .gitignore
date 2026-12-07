@@ -6,3 +6,5 @@ __pycache__/
 include/secrets.h
 data/map.bin
 tools/cache/
+# generated from web/index.html at build time
+src/web/index_html.h

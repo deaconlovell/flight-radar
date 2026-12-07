@@ -81,6 +81,15 @@ void begin(float homeLat, float homeLon) {
   Serial.printf("[sim] %d simulated aircraft around %.4f, %.4f\n", SIM_AIRCRAFT, homeLat, homeLon);
 }
 
+void setHome(float homeLat, float homeLon) {
+  if (!s_f || (fabsf(homeLat - s_hLat) < 1e-4f && fabsf(homeLon - s_hLon) < 1e-4f)) return;
+  s_hLat = homeLat;
+  s_hLon = homeLon;
+  for (int i = 0; i < SIM_AIRCRAFT; i++) spawn(s_f[i], i, false);
+  s_lastPollMs = 0;  // report right away
+  Serial.printf("[sim] re-centred on %.4f, %.4f\n", homeLat, homeLon);
+}
+
 void loop(uint32_t now) {
   if (!s_f) return;
   float dt = (now - s_lastMs) / 1000.0f;

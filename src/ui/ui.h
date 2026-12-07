@@ -1,7 +1,12 @@
 #pragma once
 #include "display/display.h"
 
-enum class ScreenId : uint8_t { Radar, Menu, Aircraft, Filters, Themes, Settings, Info, COUNT };
+enum class ScreenId : uint8_t {
+  Radar, Menu, Aircraft, Filters, Themes, Settings, Info,
+  // setup & dialogs (screens_setup.cpp)
+  Welcome, WifiStatus, Choice, FacingHelp, Facing, QR, Done,
+  COUNT
+};
 
 class Screen {
  public:
@@ -23,6 +28,7 @@ void openMenu();
 void closeMenu();          // back to the screen the menu was opened from
 ScreenId current();
 void toast(const String& text, bool big = false);
+void drawOta(uint32_t written, uint32_t total);  // painted directly while an update uploads
 }  // namespace UI
 
 // screen instances (screens.cpp)

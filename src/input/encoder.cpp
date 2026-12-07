@@ -125,6 +125,7 @@ Button takeButton() {
 }
 
 bool isPressed() { return s_stable; }
+uint32_t heldMs() { return s_stable ? millis() - s_downMs : 0; }
 void setReversed(bool r) { s_reversed = r; }
 bool reversed() { return s_reversed; }
 

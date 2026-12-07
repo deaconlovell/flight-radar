@@ -9,6 +9,10 @@
 #include "input/encoder.h"
 #include "model/aircraft.h"
 #include "sys/sysinfo.h"
+#include "flow.h"
+#include "net/net.h"
+
+Screen* setupScreenFor(ScreenId id);  // screens_setup.cpp
 
 static constexpr int CX = SCREEN_CX, CY = SCREEN_CY;
 
@@ -144,14 +148,15 @@ class MenuScreen : public Screen {
 // THEMES: rotate to preview live, press to apply
 // =====================================================================================
 class ThemesScreen : public Screen {
-  int _sel = 0;  // 0 = Back, 1.. = themes
+  int _sel = 0;  // 0 = Back, 1.. = themes (no Back during the setup wizard)
   void preview() { Themes::setPreview(_sel ? _sel - 1 : -1); }
 
  public:
   void enter() override { _sel = g_set.theme % Themes::count() + 1; preview(); }
   void leave() override { Themes::setPreview(-1); }
+  bool timesOut() const override { return !Flow::themeStep(); }
   void onRotate(int steps) override {
-    _sel = constrain(_sel + steps, 0, (int)Themes::count());
+    _sel = constrain(_sel + steps, Flow::themeStep() ? 1 : 0, (int)Themes::count());
     preview();
   }
   void onPress() override {
@@ -159,13 +164,14 @@ class ThemesScreen : public Screen {
     g_set.theme = _sel - 1;
     Settings::touch();
     Themes::setPreview(-1);
+    if (Flow::themeStep()) { Flow::next(); return; }
     UI::go(ScreenId::Radar);
     UI::toast(String(Themes::cur().name));
   }
   void draw(LGFX_Sprite& fb, uint32_t now) override {
     RadarView::draw(fb, now, g_set.layer);
     const Theme& t = Themes::cur();
-    G::textBox(fb, "THEMES", CX, CY - 62, &fonts::Font2, G::c(t.dim), G::c(t.panel), G::c(t.ring), 8, 1);
+    G::textBox(fb, Flow::themeStep() ? "PICK A THEME" : "THEMES", CX, CY - 56, &fonts::Font2, G::c(t.dim), G::c(t.panel), G::c(t.ring), 8, 1);
     if (_sel == 0) {
       G::textBox(fb, "  Back", CX, CY + 40, &fonts::FreeSansBold9pt7b, G::c(t.text), G::c(t.panel),
                  G::c(t.highlight), 14, 5);
@@ -240,16 +246,18 @@ class ListScreen : public Screen {
     fb.fillScreen(G::c(t.bg));
     fb.drawCircle(CX, CY, 117, G::cm(t.bg, t.ring, 0.6f));
 
-    fb.setFont(&fonts::Font2);
+    // title sits well inside the clear part of the dome
+    fb.setFont(&fonts::FreeSansBold9pt7b);
     fb.setTextDatum(middle_center);
-    fb.setTextColor(G::c(t.dim));
-    fb.drawString(_title, CX, CY - 80);
+    fb.setTextColor(G::c(t.highlight));
+    fb.drawString(_title, CX, CY - 62);
+    fb.drawFastHLine(CX - 40, CY - 50, 80, G::cm(t.bg, t.ring, 0.8f));
 
-    const int rowH = 30, baseY = CY + 6;
+    const int rowH = 30, baseY = CY + 10;
     for (int i = 0; i < (int)_items.size(); i++) {
       float rel = i - _pos;
       int y = baseY + lroundf(rel * rowH);
-      if (y < CY - 66 || y > CY + 84) continue;
+      if (y < CY - 38 || y > CY + 80) continue;
       const ListItem& it = _items[i];
       bool sel = i == _sel;
       int half = G::halfChord(abs(y - CY) + 12) - 4;
@@ -303,8 +311,8 @@ static ThemesScreen s_themes;
 
 static ListScreen s_settings("SETTINGS", {
     {ListItem::BACK, "Back"},
-    {ListItem::ADJUST, "Facing", [] { return compass(g_set.facing); },
-     [](int s) { g_set.facing = (g_set.facing + 360 + s * 5) % 360; }},
+    {ListItem::ACTION, "Facing", [] { return compass(g_set.facing); }, nullptr,
+     [] { Flow::runFacing(true); }},
     {ListItem::CYCLE, "Distance", [] { return String(Units::distName(g_set.distUnit)); },
      [](int) { g_set.distUnit = (g_set.distUnit + 1) % 3; }},
     {ListItem::CYCLE, "Altitude", [] { return String(Units::altName(g_set.altUnit)); },
@@ -317,7 +325,22 @@ static ListScreen s_settings("SETTINGS", {
      [](int) { g_set.encReversed = !g_set.encReversed; Encoder::setReversed(g_set.encReversed); }},
     {ListItem::CYCLE, "Sweep", [] { return onOff3(g_set.sweep); },
      [](int) { g_set.sweep = (g_set.sweep + 1) % 3; }},
-    {ListItem::INFO, "Wi-Fi & reset: stage 3"},
+    {ListItem::CYCLE, "Refresh", [] { return String(g_set.refreshSec) + " s"; },
+     [](int) {
+       static const uint8_t opts[] = {8, 10, 15, 20, 30};
+       int k = 0;
+       while (k < 5 && opts[k] <= g_set.refreshSec) k++;
+       g_set.refreshSec = opts[k % 5];
+     }},
+    {ListItem::ACTION, "Web settings", [] { return String("QR"); }, nullptr, [] { Flow::showWebAddress(); }},
+    {ListItem::ACTION, "Forget Wi-Fi", nullptr, nullptr, [] {
+       Flow::confirm("Forget Wi-Fi?", "Restarts in setup mode. Your other settings stay.", "Forget",
+                     [] { Net::resetWifi(); });
+     }},
+    {ListItem::ACTION, "Factory reset", nullptr, nullptr, [] {
+       Flow::confirm("Factory reset?", "Erases everything and starts setup again.", "Erase all",
+                     [] { Settings::factoryReset(); });
+     }},
 });
 
 static ListScreen s_filters("FILTERS", {
@@ -341,6 +364,11 @@ static ListScreen s_info("INFO", {
     {ListItem::BACK, "Back"},
     {ListItem::INFO, "Data", [] { return String("Simulated"); }},
     {ListItem::INFO, "Aircraft", [] { return String(AircraftStore::count()); }},
+    {ListItem::INFO, "Wi-Fi", [] { return Net::online() ? Net::ssid() : String("offline"); }},
+    {ListItem::INFO, "Signal", [] { return Net::online() ? String(Net::rssi()) + " dBm" : String("-"); }},
+    {ListItem::INFO, "Address", [] { return Net::online() ? Net::ip() : String("-"); }},
+    {ListItem::INFO, "flightradar.local"},
+    {ListItem::INFO, "Location", [] { return g_set.hasHome ? String(g_set.homeName).substring(0, 14) : String("not set"); }},
     {ListItem::INFO, "Uptime", [] { return SysInfo::uptime(); }},
     {ListItem::INFO, "Heap", [] { return String(ESP.getFreeHeap() / 1024) + " KB"; }},
     {ListItem::INFO, "PSRAM", [] { return String(ESP.getFreePsram() / 1024) + " KB"; }},
@@ -353,6 +381,7 @@ static ListScreen s_info("INFO", {
 });
 
 Screen* screenFor(ScreenId id) {
+  if (Screen* s = setupScreenFor(id)) return s;
   switch (id) {
     case ScreenId::Menu: return &s_menu;
     case ScreenId::Aircraft: return &s_aircraft;
