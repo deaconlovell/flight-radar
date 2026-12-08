@@ -224,15 +224,15 @@ function fillNets(list){const sel=$('#ssidSel'),cur=sel.dataset.picked||'';sel.i
  list.forEach(n=>{const o=document.createElement('option');o.value=n.ssid;o.textContent=n.ssid+'  '+'▂▄▆█'.slice(0,Math.max(1,Math.min(4,Math.round((n.rssi+100)/12))))+(n.open?'':' 🔒');sel.appendChild(o)});
  const o=document.createElement('option');o.value='__other';o.textContent='Other (type the name)…';sel.appendChild(o);
  if(cur&&[...sel.options].some(x=>x.value===cur))sel.value=cur;onSsid()}
-async function scan(){if(scanBusy)return;scanBusy=true;const sel=$('#ssidSel'),hint=$('#scanHint');
+async function scan(fresh){if(scanBusy)return;scanBusy=true;const sel=$('#ssidSel'),hint=$('#scanHint');
  if(!sel.options.length||sel.disabled){sel.innerHTML='<option>Searching for Wi-Fi networks…</option>';sel.disabled=true}
  hint.classList.remove('hide');
- try{for(let i=0;i<20;i++){const r=await api('/api/scan');if(r.networks&&r.networks.length)fillNets(r.networks);if(!r.scanning&&r.networks.length)break;
+ try{for(let i=0;i<20;i++){const r=await api('/api/scan'+(fresh&&!i?'?fresh=1':''));if(r.networks&&r.networks.length)fillNets(r.networks);if(!r.scanning&&r.networks.length)break;
    if(!r.scanning&&i>2&&!r.networks.length){sel.innerHTML='<option value="__other">No networks found. Type the name…</option>';sel.disabled=false;onSsid();break}await sleep(1000)}}
  catch(e){sel.innerHTML='<option value="__other">Type the network name…</option>';sel.disabled=false;onSsid()}
  hint.classList.add('hide');scanBusy=false}
 function onSsid(){const s=$('#ssidSel');if(!s.disabled)s.dataset.picked=s.value;$('#ssidOther').classList.toggle('hide',s.value!=='__other')}
-$('#ssidSel').onchange=onSsid;$('#rescan').onclick=scan;
+$('#ssidSel').onchange=onSsid;$('#rescan').onclick=()=>scan(true);
 $('#showPass').onchange=e=>$('#pass').type=e.target.checked?'text':'password';
 const chosenSsid=()=>$('#ssidSel').value==='__other'?$('#ssidOther').value.trim():$('#ssidSel').value;
 
@@ -287,7 +287,7 @@ $('#lIp').onclick=async()=>{$('#lIpRes').innerHTML='<p class="note">Looking up&h
 
 $('#changeWifi').onclick=()=>{const f=$('#wifiForm');$('#wifiSlot').appendChild(f);if(!$('#wifiGo')){const b=document.createElement('button');b.id='wifiGo';b.textContent='Switch network';b.style.marginTop='10px';f.appendChild(b);
  b.onclick=async()=>{const ssid=chosenSsid();if(!ssid)return;if(!confirm('Switch the radar to "'+ssid+'"? If it cannot connect, it will open the FlightRadar-Setup network again.'))return;await api('/api/wifi',{ssid,pass:$('#pass').value});alert('Switching. Reconnect your phone to the same network as the radar, then reopen this page.')}}
- $('#changeWifi').classList.add('hide');scan()};
+ $('#changeWifi').classList.add('hide');scan(true)};
 
 $('#fwGo').onclick=()=>{const f=$('#fwFile').files[0],m=$('#fwMsg');if(!f)return msg(m,'Choose a firmware.bin file first.','bad');
  const x=new XMLHttpRequest(),fd=new FormData();fd.append('fw',f,f.name);x.open('POST','/api/update?size='+f.size);

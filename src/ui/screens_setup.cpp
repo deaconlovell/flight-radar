@@ -56,10 +56,26 @@ static int wrap(LGFX_Sprite& fb, const String& text, int y, int lineH, uint16_t 
   return y;
 }
 
+// QR codes are encoded once into a small cached sprite (encoding every frame cost ~15 ms).
 static void qr(LGFX_Sprite& fb, const String& text, int cx, int cy, int w) {
+  static LGFX_Sprite cache;
+  static String cachedText;
+  static int cachedW = 0;
   int b = w + 12;
+  if (text != cachedText || w != cachedW || !cache.getBuffer()) {
+    cache.deleteSprite();
+    cache.setPsram(true);
+    cache.setColorDepth(16);
+    if (cache.createSprite(w, w)) {
+      cache.fillSprite(TFT_WHITE);
+      cache.qrcode(text.c_str(), 0, 0, w, 1, false);
+      cachedText = text;
+      cachedW = w;
+    }
+  }
   fb.fillRoundRect(cx - b / 2, cy - b / 2, b, b, 8, TFT_WHITE);
-  fb.qrcode(text.c_str(), cx - w / 2, cy - w / 2, w, 1, false);
+  if (cache.getBuffer()) cache.pushSprite(&fb, cx - w / 2, cy - w / 2);
+  else fb.qrcode(text.c_str(), cx - w / 2, cy - w / 2, w, 1, false);
 }
 
 static void spinner(LGFX_Sprite& fb, int cx, int cy, int r, uint32_t now, uint16_t col, uint16_t dim) {
@@ -94,9 +110,10 @@ static String webUrl() { return "http://" + Net::ip() + "/"; }
 // =====================================================================================
 class WelcomeScreen : public Screen {
   uint8_t _page = 0;
+  int _lastClients = 0;
 
  public:
-  void enter() override { _page = 0; }
+  void enter() override { _page = 0; _lastClients = 0; }
   void onRotate(int) override { _page ^= 1; }
   void onPress() override { _page ^= 1; }
   bool timesOut() const override { return false; }
@@ -104,27 +121,28 @@ class WelcomeScreen : public Screen {
   void draw(LGFX_Sprite& fb, uint32_t now) override {
     const Theme& t = Themes::cur();
     plainBg(fb, t);
-    bool phone = Net::portalClients() > 0;
+    // As soon as a phone joins, show step 2 (the setup page address) in case the phone
+    // doesn't pop the page up by itself.
+    int clients = Net::portalClients();
+    if (clients > _lastClients) _page = 1;
+    _lastClients = clients;
+    bool phone = clients > 0;
     fb.setFont(&fonts::Font2);
     if (_page == 0) {
-      title(fb, phone ? "Phone joined!" : "Welcome!", CY - 62, G::c(phone ? t.highlight : t.text));
+      title(fb, "Welcome!", CY - 62, G::c(t.text));
       qr(fb, "WIFI:T:nopass;S:" AP_SSID ";;", CX, CY - 2, 78);
       fb.setFont(&fonts::Font2);
-      if (phone) {
-        wrap(fb, "Follow your phone", CY + 56, 16, G::c(t.text), 1);
-      } else {
-        fb.setTextColor(G::c(t.dim));
-        fb.drawString("Scan, or join Wi-Fi:", CX, CY + 54);
-        fb.setTextColor(G::c(t.text));
-        fb.drawString(AP_SSID, CX, CY + 70);
-      }
+      fb.setTextColor(G::c(t.dim));
+      fb.drawString("1. Scan, or join Wi-Fi:", CX, CY + 54);
+      fb.setTextColor(G::c(t.text));
+      fb.drawString(AP_SSID, CX, CY + 70);
     } else {
-      title(fb, "No page?", CY - 62, G::c(t.text));
+      title(fb, phone ? "Phone joined!" : "Then open:", CY - 62, G::c(phone ? t.highlight : t.text));
       String url = "http://" + Net::apIp() + "/";
       qr(fb, url, CX, CY - 2, 78);
       fb.setFont(&fonts::Font2);
       fb.setTextColor(G::c(t.dim));
-      fb.drawString("Scan, or open:", CX, CY + 54);
+      fb.drawString(phone ? "2. No page? Scan, or open:" : "2. Scan, or open:", CX, CY + 54);
       fb.setTextColor(G::c(t.text));
       fb.drawString(Net::apIp(), CX, CY + 70);
     }
@@ -600,7 +618,17 @@ void next() {
     case Step::Location:
       s_step = Step::Facing;
       s_facingFromSettings = false;
-      UI::go(ScreenId::FacingHelp);
+      s_choice.set("Facing direction", "Turn the map to match the way you face it?",
+                   {"North up (skip)", "Yes, set it now"}, 0, [](int i) {
+                     if (i == 1) {
+                       UI::go(ScreenId::FacingHelp);
+                     } else {
+                       g_set.facing = 0;
+                       Settings::touch();
+                       next();
+                     }
+                   });
+      UI::go(ScreenId::Choice);
       break;
     case Step::Facing:
       s_step = Step::GroundVis;

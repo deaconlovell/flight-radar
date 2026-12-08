@@ -165,12 +165,17 @@ static void pollScan(uint32_t now) {
     Serial.printf("[web] wifi scan: %u networks\n", (unsigned)s_nets.size());
     return;
   }
-  // keep the list fresh while the setup network is up
-  if (Net::portalActive() && (!s_scanDoneMs || now - s_scanDoneMs > 45000)) startScan();
+  // Keep the list fresh while the setup network is up, but ONLY while no phone is connected:
+  // a scan takes the radio off the AP channel for a few seconds, and a phone that probes for
+  // a captive portal during that gap decides "no internet" and never shows the sign-in prompt.
+  if (Net::portalActive() && Net::portalClients() == 0 && (!s_scanDoneMs || now - s_scanDoneMs > 45000))
+    startScan();
 }
 
 static void handleScan() {
-  if (!s_scanning && (!s_scanDoneMs || millis() - s_scanDoneMs > 20000)) startScan();
+  // with a phone connected, only scan if we have nothing yet or the user asked (refresh button)
+  bool asked = s_srv.hasArg("fresh");
+  if (!s_scanning && (s_nets.empty() || asked)) startScan();
   JsonDocument d;
   d["scanning"] = s_scanning;
   JsonArray a = d["networks"].to<JsonArray>();

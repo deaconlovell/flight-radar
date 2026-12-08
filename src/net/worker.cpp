@@ -16,6 +16,7 @@ static Place s_places[5];
 static int s_count = 0;
 static char s_err[64] = "";
 static uint32_t s_lastNominatimMs = 0;
+static int s_lastCode = 0;
 
 static String urlEncode(const char* s) {
   String o;
@@ -46,7 +47,7 @@ static void nominatimPace() {  // policy: max 1 request per second
   s_lastNominatimMs = millis();
 }
 
-static bool httpGetJson(const String& url, bool https, JsonDocument& doc, JsonDocument& filter) {
+static bool httpGetJsonOnce(const String& url, bool https, JsonDocument& doc, JsonDocument& filter) {
   WiFiClientSecure tls;
   WiFiClient plain;
   HTTPClient http;
@@ -61,11 +62,14 @@ static bool httpGetJson(const String& url, bool https, JsonDocument& doc, JsonDo
   } else {
     ok = http.begin(plain, url);
   }
-  if (!ok) { strlcpy(s_err, "Bad request", sizeof s_err); return false; }
+  if (!ok) { strlcpy(s_err, "Bad request", sizeof s_err); s_lastCode = -100; return false; }
   http.addHeader("Accept-Language", "en");
   int code = http.GET();
+  s_lastCode = code;
   if (code != 200) {
-    snprintf(s_err, sizeof s_err, code < 0 ? "No connection (%d)" : "Server error %d", code);
+    if (code < 0) strlcpy(s_err, "Can't reach the map service - try again", sizeof s_err);
+    else if (code == 429 || code == 503) strlcpy(s_err, "Map service busy - wait a minute, retry", sizeof s_err);
+    else snprintf(s_err, sizeof s_err, "Map service error %d", code);
     http.end();
     return false;
   }
@@ -75,45 +79,151 @@ static bool httpGetJson(const String& url, bool https, JsonDocument& doc, JsonDo
   return true;
 }
 
-static void doSearch() {
+// One automatic retry when the connection itself failed (TLS hiccup, DNS, dropped socket).
+static bool httpGetJson(const String& url, bool https, JsonDocument& doc, JsonDocument& filter,
+                        bool paced = false) {
+  if (httpGetJsonOnce(url, https, doc, filter)) return true;
+  if (s_lastCode >= 0 && s_lastCode != 503) return false;
+  Serial.printf("[worker] request failed (%d), retrying once\n", s_lastCode);
+  delay(1500);
+  if (paced) nominatimPace();
+  doc.clear();
+  s_err[0] = 0;
+  return httpGetJsonOnce(url, https, doc, filter);
+}
+
+// Build a readable name from Nominatim's address parts: "123 Main St, Springfield, Illinois".
+static void placeName(JsonObjectConst a, const char* display, char* out, size_t n) {
+  const char* num = a["house_number"] | "";
+  const char* road = a["road"] | "";
+  const char* town = a["city"] | (a["town"] | (a["village"] | (a["hamlet"] | (a["suburb"] | (a["county"] | "")))));
+  const char* state = a["state"] | (a["country"] | "");
+  char street[48] = "";
+  if (*road) {
+    if (*num) snprintf(street, sizeof street, "%s %s", num, road);
+    else strlcpy(street, road, sizeof street);
+  }
+  String s;
+  const char* parts[] = {street, town, state};
+  for (const char* part : parts) {
+    if (!*part) continue;
+    if (s.length()) s += ", ";
+    s += part;
+  }
+  if (s.length()) strlcpy(out, s.c_str(), n);
+  else shortName(display, out, n);
+}
+
+static bool searchOnce(const String& q) {
   nominatimPace();
-  String url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=" + urlEncode(s_query);
+  String url = "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&q=" +
+               urlEncode(q.c_str());
   JsonDocument filter;
   filter[0]["lat"] = true;
   filter[0]["lon"] = true;
   filter[0]["display_name"] = true;
+  filter[0]["address"] = true;
   JsonDocument doc;
-  if (!httpGetJson(url, true, doc, filter)) { s_status = Status::Error; return; }
+  if (!httpGetJson(url, true, doc, filter, true)) return false;
   s_count = 0;
-  for (JsonObject o : doc.as<JsonArray>()) {
+  for (JsonObjectConst o : doc.as<JsonArrayConst>()) {
     if (s_count >= 5) break;
     Place& p = s_places[s_count];
     p.lat = atof(o["lat"] | "0");
     p.lon = atof(o["lon"] | "0");
-    shortName(o["display_name"] | "?", p.name, sizeof p.name);
+    placeName(o["address"], o["display_name"] | "?", p.name, sizeof p.name);
     s_count++;
   }
-  if (!s_count) { strlcpy(s_err, "No matches found", sizeof s_err); s_status = Status::Error; return; }
+  return true;
+}
+
+// Fallback when a full street address finds nothing: drop apartment/unit parts and ZIP codes.
+static String simplifyQuery(const String& q) {
+  String out;
+  int start = 0;
+  while (start <= (int)q.length()) {
+    int comma = q.indexOf(',', start);
+    if (comma < 0) comma = q.length();
+    String part = q.substring(start, comma);
+    part.trim();
+    String lower = part;
+    lower.toLowerCase();
+    bool unit = lower.startsWith("apt") || lower.startsWith("unit") || lower.startsWith("suite") ||
+                lower.startsWith("ste ") || lower.startsWith("#") || lower.startsWith("lot ");
+    if (!unit && part.length()) {
+      String cleaned;
+      int ws = 0;
+      while (ws <= (int)part.length()) {
+        int sp = part.indexOf(' ', ws);
+        if (sp < 0) sp = part.length();
+        String tok = part.substring(ws, sp);
+        bool zip = tok.length() >= 5 && isdigit((unsigned char)tok[0]) && isdigit((unsigned char)tok[4]) &&
+                   (tok.length() == 5 || (tok.length() == 10 && tok[5] == '-'));
+        if (tok.length() && !zip) {
+          if (cleaned.length()) cleaned += ' ';
+          cleaned += tok;
+        }
+        ws = sp + 1;
+      }
+      if (cleaned.length()) {
+        if (out.length()) out += ", ";
+        out += cleaned;
+      }
+    }
+    start = comma + 1;
+  }
+  return out;
+}
+
+static void doSearch() {
+  String q = s_query;
+  q.trim();
+  s_count = 0;
+  bool ok = searchOnce(q);
+  if (ok && !s_count) {  // 1st fallback: without unit / ZIP
+    String simple = simplifyQuery(q);
+    if (simple.length() && simple != q) {
+      Serial.printf("[worker] no match, retry as '%s'\n", simple.c_str());
+      q = simple;
+      ok = searchOnce(q);
+    }
+  }
+  if (ok && !s_count) {  // 2nd fallback: drop the street line, find the town at least
+    int comma = q.indexOf(',');
+    if (comma > 0 && comma < (int)q.length() - 1) {
+      String town = q.substring(comma + 1);
+      town.trim();
+      Serial.printf("[worker] no match, retry as '%s'\n", town.c_str());
+      ok = searchOnce(town);
+    }
+  }
+  if (!ok) { s_status = Status::Error; return; }
+  if (!s_count) {
+    strlcpy(s_err, "No matches - try: street, city, state", sizeof s_err);
+    s_status = Status::Error;
+    return;
+  }
   s_status = Status::Done;
 }
 
 static void doReverse() {
   nominatimPace();
-  char url[160];
+  char url[180];
   snprintf(url, sizeof url,
-           "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=12&lat=%.5f&lon=%.5f",
+           "https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=12&lat=%.5f&lon=%.5f",
            s_qLat, s_qLon);
   JsonDocument filter;
   filter["display_name"] = true;
+  filter["address"] = true;
   JsonDocument doc;
   s_count = 1;
   Place& p = s_places[0];
   p.lat = s_qLat;
   p.lon = s_qLon;
-  if (!httpGetJson(url, true, doc, filter) || !doc["display_name"].is<const char*>()) {
+  if (!httpGetJson(url, true, doc, filter, true) || !doc["display_name"].is<const char*>()) {
     snprintf(p.name, sizeof p.name, "%.4f, %.4f", s_qLat, s_qLon);  // still usable
   } else {
-    shortName(doc["display_name"], p.name, sizeof p.name);
+    placeName(doc["address"], doc["display_name"], p.name, sizeof p.name);
   }
   s_status = Status::Done;
 }
