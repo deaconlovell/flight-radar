@@ -249,23 +249,65 @@ class ChoiceScreen : public Screen {
       spinner(fb, CX, max(y + 30, CY + 20), 18, now, G::c(t.highlight), G::c(t.ring));
       return;
     }
-    const int rowH = 28;
+    const int rowH = 28, lineH = 18;
     int top = y - 2, centre = max(top + 14, CY + 18);
     fb.setFont(&fonts::FreeSans9pt7b);
+    fb.setTextDatum(middle_center);
+    // The selected option is shown in full (wrapped onto up to 3 lines); the rest stay one line.
+    int maxLines = constrain((CY + 84 - centre) / lineH, 1, 3);
+    int selHalf = G::halfChord(abs(centre - CY) + maxLines * lineH / 2 + 4) - 6;
+    std::vector<String> lines = wrapLines(fb, _opts[_sel], selHalf * 2 - 16, maxLines);
+    int selH = max(26, (int)lines.size() * lineH + 8);
+    int extra = (selH - 26) / 2;  // push neighbours away from a tall selected card
     for (int i = 0; i < (int)_opts.size(); i++) {
-      int ry = centre + lroundf((i - _pos) * rowH);
-      if (ry < top + 10 || ry > CY + 84) continue;
-      int half = G::halfChord(abs(ry - CY) + 12) - 6;
-      if (half < 30) continue;
       bool sel = i == _sel;
+      int ry = centre + lroundf((i - _pos) * rowH) + (i > _sel ? extra : i < _sel ? -extra : 0);
+      if (ry < top + 10 || ry > CY + 84 + (sel ? selH : 0)) continue;
       if (sel) {
-        fb.fillRoundRect(CX - half, ry - 13, half * 2, 26, 8, G::c(t.panel));
-        fb.drawRoundRect(CX - half, ry - 13, half * 2, 26, 8, G::c(t.highlight));
+        int h = selH;
+        int half = min(selHalf, G::halfChord(abs(ry - CY) + h / 2) - 6);
+        if (half < 30) continue;
+        fb.fillRoundRect(CX - half, ry - h / 2, half * 2, h, 8, G::c(t.panel));
+        fb.drawRoundRect(CX - half, ry - h / 2, half * 2, h, 8, G::c(t.highlight));
+        fb.setTextColor(G::c(t.text));
+        int ly = ry - ((int)lines.size() - 1) * lineH / 2;
+        for (auto& l : lines) { fb.drawString(fit(fb, l, half * 2 - 12), CX, ly); ly += lineH; }
+      } else {
+        int half = G::halfChord(abs(ry - CY) + 12) - 6;
+        if (half < 30) continue;
+        fb.setTextColor(G::cm(t.bg, t.text, 0.55f));
+        fb.drawString(fit(fb, _opts[i], half * 2 - 14), CX, ry);
       }
-      fb.setTextDatum(middle_center);
-      fb.setTextColor(sel ? G::c(t.text) : G::cm(t.bg, t.text, 0.55f));
-      fb.drawString(fit(fb, _opts[i], half * 2 - 14), CX, ry);
     }
+  }
+
+ private:
+  // Word-wrap (also breaking after commas) to at most maxLines lines of maxW pixels.
+  static std::vector<String> wrapLines(LGFX_Sprite& fb, const String& text, int maxW, int maxLines) {
+    std::vector<String> out;
+    String line;
+    int i = 0, n = text.length();
+    while (i < n) {
+      int k = text.indexOf(' ', i);
+      if (k < 0) k = n;
+      String word = text.substring(i, k);
+      String test = line.length() ? line + " " + word : word;
+      if (fb.textWidth(test) > maxW && line.length()) {
+        out.push_back(line);
+        line = word;
+      } else {
+        line = test;
+      }
+      i = k + 1;
+    }
+    if (line.length()) out.push_back(line);
+    if ((int)out.size() > maxLines) {
+      String rest;
+      for (int j = maxLines - 1; j < (int)out.size(); j++) rest += (rest.length() ? " " : "") + out[j];
+      out.resize(maxLines);
+      out[maxLines - 1] = rest;  // fit() trims it with ".."
+    }
+    return out;
   }
 };
 
