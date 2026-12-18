@@ -14,12 +14,19 @@
 namespace Feed {
 struct Source {
   const char* name;
-  const char* fmt;  // printf: lat, lon, radius
+  const char* fmt;      // printf: lat, lon, radius
+  const char* listKey;  // JSON key of the aircraft array
+  uint32_t minGapMs;    // never ask this source more often (daily quotas)
   uint32_t blockedUntil;
+  uint32_t lastTryMs;
 };
-static Source s_src[2] = {
-    {"airplanes.live", "https://api.airplanes.live/v2/point/%.4f/%.4f/%d", 0},
-    {"adsb.lol", "https://api.adsb.lol/v2/lat/%.4f/lon/%.4f/dist/%d", 0},
+// adsb.fi: open data, ~1 req/s, no daily quota. airplanes.live: now wants a paid plan (403), retried hourly.
+// adsb.lol: keyless use is capped at 500 requests/day per IP, so it is a slow last resort.
+static constexpr int SRC_COUNT = 3;
+static Source s_src[SRC_COUNT] = {
+    {"adsb.fi", "https://opendata.adsb.fi/api/v2/lat/%.4f/lon/%.4f/dist/%d", "\"aircraft\"", 0, 0, 0},
+    {"airplanes.live", "https://api.airplanes.live/v2/point/%.4f/%.4f/%d", "\"ac\"", 0, 0, 0},
+    {"adsb.lol", "https://api.adsb.lol/v2/lat/%.4f/lon/%.4f/dist/%d", "\"ac\"", 180000, 0, 0},
 };
 
 static TaskHandle_t s_task = nullptr;
@@ -111,6 +118,7 @@ static bool toReport(JsonObjectConst o, AcReport& r) {
   copyStr(r.cat, sizeof r.cat, o["category"]);
   const char* em = o["emergency"] | "none";
   r.emergency = em[0] && strcmp(em, "none") != 0;
+  if (r.emergency) strlcpy(r.emergKind, em, sizeof r.emergKind);
   r.lat = o["lat"].as<float>();
   r.lon = o["lon"].as<float>();
   r.seen = o["seen"] | 0.0f;
@@ -147,14 +155,17 @@ static bool fetchFrom(int idx) {
     snprintf(s_err, sizeof s_err, "%s: bad URL", src.name);
     return false;
   }
-  const char* hdrs[] = {"Transfer-Encoding"};
-  http.collectHeaders(hdrs, 1);
+  const char* hdrs[] = {"Transfer-Encoding", "Retry-After"};
+  http.collectHeaders(hdrs, 2);
   int code = http.GET();
   if (code != 200) {
     if (code < 0) snprintf(s_err, sizeof s_err, "%s: no connection (%d)", src.name, code);
     else snprintf(s_err, sizeof s_err, "%s: HTTP %d", src.name, code);
     if (code == 401 || code == 403) src.blockedUntil = millis() + FEED_BLOCK_MS;
-    else if (code == 429) src.blockedUntil = millis() + FEED_BUSY_BLOCK_MS;
+    else if (code == 429) {  // over quota: wait as long as the server asks (at least a minute)
+      long wait = constrain(http.header("Retry-After").toInt(), 0L, 86400L);
+      src.blockedUntil = millis() + max<uint32_t>(FEED_BUSY_BLOCK_MS, (uint32_t)wait * 1000UL);
+    }
     http.end();
     return false;
   }
@@ -167,7 +178,7 @@ static bool fetchFrom(int idx) {
   bool chunked = http.header("Transfer-Encoding").indexOf("chunked") >= 0;
   Stream& in = chunked ? (Stream&)dechunked : (Stream&)raw;
   in.setTimeout(10000);
-  if (!in.find("\"ac\"") || !in.find("[")) {
+  if (!in.find(src.listKey) || !in.find("[")) {
     snprintf(s_err, sizeof s_err, "%s: no aircraft list", src.name);
     http.end();
     return false;
@@ -208,16 +219,109 @@ static bool fetchFrom(int idx) {
   return true;
 }
 
+// ------------------------------------------------------------------ routes (selected aircraft only)
+// adsb.lol's routeset is free (not metered). Routes are database guesses; "plausible" says how much to trust.
+struct RouteEntry {
+  char cs[9];
+  char text[24];
+  uint8_t state;
+  bool plausible;
+  uint32_t ms;
+};
+static RouteEntry s_routes[12];
+static volatile bool s_jobRoute = false, s_routeReady = false;
+static char s_rtCs[9], s_rtText[24];
+static float s_rtLat, s_rtLon;
+static uint8_t s_rtState;
+static bool s_rtPlaus;
+
+static void doRoute() {
+  s_rtText[0] = 0;
+  s_rtPlaus = false;
+  s_rtState = ROUTE_FAILED;
+  WiFiClientSecure tls;
+  tls.setInsecure();
+  HTTPClient http;
+  http.setTimeout(8000);
+  http.setConnectTimeout(6000);
+  http.useHTTP10(false);
+  http.setReuse(false);
+  http.setUserAgent(USER_AGENT);
+  if (!http.begin(tls, "https://api.adsb.lol/api/0/routeset")) return;
+  http.addHeader("Content-Type", "application/json");
+  char body[120];
+  snprintf(body, sizeof body, "{\"planes\":[{\"callsign\":\"%s\",\"lat\":%.4f,\"lng\":%.4f}]}", s_rtCs, s_rtLat,
+           s_rtLon);
+  int code = http.POST((uint8_t*)body, strlen(body));
+  if (code != 200 && code != 201) {
+    Serial.printf("[route] %s: HTTP %d\n", s_rtCs, code);
+    http.end();
+    return;
+  }
+  String reply = http.getString();  // small: one aircraft
+  http.end();
+  s_rtState = ROUTE_UNKNOWN;
+  if (!reply.length()) { Serial.printf("[route] %s: no route known\n", s_rtCs); return; }
+  JsonDocument filter;
+  filter[0]["_airport_codes_iata"] = true;
+  filter[0]["airport_codes"] = true;
+  filter[0]["plausible"] = true;
+  JsonDocument doc;
+  if (deserializeJson(doc, reply, DeserializationOption::Filter(filter))) return;
+  JsonObjectConst o = doc[0];
+  const char* codes = o["_airport_codes_iata"] | (o["airport_codes"] | "");
+  if (!codes[0] || !strcasecmp(codes, "unknown")) return;
+  strlcpy(s_rtText, codes, sizeof s_rtText);
+  JsonVariantConst p = o["plausible"];
+  s_rtPlaus = p.is<bool>() ? p.as<bool>() : p.is<int>() ? p.as<int>() != 0 : false;
+  s_rtState = ROUTE_FOUND;
+  Serial.printf("[route] %s: %s%s\n", s_rtCs, s_rtText, s_rtPlaus ? "" : " (not plausible)");
+}
+
+uint8_t route(const char* cs, float lat, float lon, const char** text, bool* plausible) {
+  if (!cs || !cs[0]) return ROUTE_UNKNOWN;
+  RouteEntry* e = nullptr;
+  RouteEntry* oldest = &s_routes[0];
+  for (auto& r : s_routes) {
+    if (r.state && !strcmp(r.cs, cs)) { e = &r; break; }
+    if (!r.state || (oldest->state && r.ms < oldest->ms)) oldest = &r;
+  }
+  if (e && e->state == ROUTE_FAILED && millis() - e->ms > 60000) e->state = ROUTE_PENDING;  // retry
+  if (!e) {
+    e = oldest;
+    memset(e, 0, sizeof *e);
+    strlcpy(e->cs, cs, sizeof e->cs);
+    e->state = ROUTE_PENDING;
+    e->ms = millis();
+  }
+  if (e->state == ROUTE_PENDING && !s_jobRoute) {  // remember where the aircraft is for the request
+    s_rtLat = lat;
+    s_rtLon = lon;
+  }
+  if (text) *text = e->text;
+  if (plausible) *plausible = e->plausible;
+  return e->state;
+}
+
 static void taskMain(void*) {
   for (;;) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    if (s_jobRoute) {
+      doRoute();
+      s_routeReady = true;
+      s_busy = false;
+      continue;
+    }
     uint32_t t0 = millis();
     s_err[0] = 0;
     s_ok = false;
     bool tried = false;
-    for (int i = 0; i < 2 && !s_ok; i++) {
-      if (s_src[i].blockedUntil && (int32_t)(millis() - s_src[i].blockedUntil) < 0) continue;
-      s_src[i].blockedUntil = 0;
+    for (int i = 0; i < SRC_COUNT && !s_ok; i++) {
+      Source& s = s_src[i];
+      if (s.blockedUntil && (int32_t)(millis() - s.blockedUntil) < 0) continue;
+      if (s.minGapMs && s.lastTryMs && millis() - s.lastTryMs < s.minGapMs) continue;
+      s.blockedUntil = 0;
+      s.lastTryMs = millis();
       if (tried) delay(1100);  // keep to ~1 request per second overall
       tried = true;
       if (fetchFrom(i)) {
@@ -265,7 +369,31 @@ void loop(uint32_t now) {
 #endif
   if (!s_task || !s_buf) return;
   if (s_ready) apply(now);
-  if (s_busy || !Net::online() || !g_set.hasHome) return;
+  if (s_routeReady) {
+    s_routeReady = false;
+    s_jobRoute = false;
+    for (auto& r : s_routes)
+      if (r.state == ROUTE_PENDING && !strcmp(r.cs, s_rtCs)) {
+        r.state = s_rtState;
+        strlcpy(r.text, s_rtText, sizeof r.text);
+        r.plausible = s_rtPlaus;
+        r.ms = now;
+      }
+  }
+  if (s_busy || !Net::online()) return;
+  // a route someone is looking at goes ahead of the next poll
+  if (!s_jobRoute && now - s_lastStartMs >= 1100) {
+    for (auto& r : s_routes)
+      if (r.state == ROUTE_PENDING) {
+        strlcpy(s_rtCs, r.cs, sizeof s_rtCs);
+        s_jobRoute = true;
+        s_busy = true;
+        s_lastStartMs = now;
+        xTaskNotifyGive(s_task);
+        return;
+      }
+  }
+  if (!g_set.hasHome) return;
   if ((int32_t)(now - s_nextMs) < 0) return;
   if (s_lastStartMs && now - s_lastStartMs < FEED_MIN_GAP_MS) return;
 

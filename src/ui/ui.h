@@ -2,7 +2,7 @@
 #include "display/display.h"
 
 enum class ScreenId : uint8_t {
-  Radar, Menu, Aircraft, Filters, Themes, Settings, Info,
+  Radar, Menu, Aircraft, Filters, Themes, Settings, Info, AircraftInfo,
   // setup & dialogs (screens_setup.cpp)
   Welcome, WifiStatus, Choice, FacingHelp, Facing, QR, Done,
   COUNT

@@ -23,6 +23,7 @@ struct AcReport {
   char squawk[5] = "";
   char cat[3] = "";
   bool emergency = false;   // `emergency` field set to something other than "none"
+  char emergKind[10] = "";  // the `emergency` value: general, lifeguard, minfuel, nordo, unlawful, downed
   float lat = NAN, lon = NAN;
   float seenPos = 0;        // seconds since position update
   float seen = 0;

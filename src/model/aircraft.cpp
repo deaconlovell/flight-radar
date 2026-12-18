@@ -8,8 +8,11 @@ bool Aircraft::isEmergency() const {
 }
 
 const char* Aircraft::emergencyText() const {
-  if (!strcmp(d.squawk, "7500")) return "HIJACK";
-  if (!strcmp(d.squawk, "7600")) return "RADIO FAILURE";
+  if (!strcmp(d.squawk, "7500") || !strcmp(d.emergKind, "unlawful")) return "HIJACK";
+  if (!strcmp(d.squawk, "7600") || !strcmp(d.emergKind, "nordo")) return "RADIO FAILURE";
+  if (!strcmp(d.emergKind, "lifeguard")) return "MEDICAL";
+  if (!strcmp(d.emergKind, "minfuel")) return "LOW FUEL";
+  if (!strcmp(d.emergKind, "downed")) return "AIRCRAFT DOWN";
   return "EMERGENCY";
 }
 

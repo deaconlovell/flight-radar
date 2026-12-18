@@ -13,7 +13,8 @@
 #include "net/net.h"
 #include "net/feed.h"
 
-Screen* setupScreenFor(ScreenId id);  // screens_setup.cpp
+Screen* setupScreenFor(ScreenId id);     // screens_setup.cpp
+Screen* aircraftScreenFor(ScreenId id);  // screens_aircraft.cpp
 
 static constexpr int CX = SCREEN_CX, CY = SCREEN_CY;
 
@@ -383,12 +384,6 @@ static ListScreen s_filters("FILTERS", {
      }},
 });
 
-static ListScreen s_aircraft("AIRCRAFT", {
-    {ListItem::BACK, "Back"},
-    {ListItem::INFO, "Browse & inspect"},
-    {ListItem::INFO, "arrives in stage 5"},
-});
-
 static ListScreen s_info("INFO", {
     {ListItem::BACK, "Back"},
     {ListItem::INFO, "Data", [] {
@@ -425,16 +420,17 @@ static ListScreen s_info("INFO", {
     {ListItem::INFO, "Frame rate", [] { return String(Display::fps(), 0) + " fps"; }},
     {ListItem::INFO, "Firmware", [] { return String(FW_VERSION).substring(0, 5); }},
     {ListItem::INFO, "Aircraft data:"},
-    {ListItem::INFO, "airplanes.live / adsb.lol"},
+    {ListItem::INFO, "adsb.fi / adsb.lol /"},
+    {ListItem::INFO, "airplanes.live"},
     {ListItem::INFO, "Map: Natural Earth,"},
     {ListItem::INFO, "OurAirports"},
 });
 
 Screen* screenFor(ScreenId id) {
   if (Screen* s = setupScreenFor(id)) return s;
+  if (Screen* s = aircraftScreenFor(id)) return s;
   switch (id) {
     case ScreenId::Menu: return &s_menu;
-    case ScreenId::Aircraft: return &s_aircraft;
     case ScreenId::Filters: return &s_filters;
     case ScreenId::Themes: return &s_themes;
     case ScreenId::Settings: return &s_settings;

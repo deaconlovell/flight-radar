@@ -17,4 +17,8 @@ const char* sourceName();         // source of the last good poll, or "-"
 const char* lastError();          // "" if the last poll was fine
 int lastTotal();                  // aircraft in the last response (before keeping the nearest)
 int lastRadius();                 // nm asked for in the last request
+
+// Route of one aircraft (looked up on demand, cached by callsign). Asking queues a lookup.
+enum RouteState : uint8_t { ROUTE_NONE = 0, ROUTE_PENDING, ROUTE_FOUND, ROUTE_UNKNOWN, ROUTE_FAILED };
+uint8_t route(const char* callsign, float lat, float lon, const char** text, bool* plausible);
 }  // namespace Feed
