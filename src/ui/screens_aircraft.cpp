@@ -292,20 +292,13 @@ class AircraftInfoScreen : public Screen {
 
     Feed::PhotoInfo info{};
     uint8_t st = Feed::photo(a.d.hex, &info);
-    if (st == Feed::PHOTO_READY && strcmp(_photoHex, a.d.hex) != 0) {  // decode once, keep while shown
-      float sc = min(PIC_W / (float)max<uint16_t>(info.w, 1), PIC_H / (float)max<uint16_t>(info.h, 1));
-      int w = lroundf(info.w * sc), h = lroundf(info.h * sc);
+    if (st == Feed::PHOTO_READY && strcmp(_photoHex, a.d.hex) != 0 && info.pix) {  // copy once, keep while shown
       _photo.deleteSprite();
       _photo.setPsram(true);
       _photo.setColorDepth(16);
-      if (_photo.createSprite(w, h)) {
-        _photo.fillSprite(G::c(t.panel));
-        if (!_photo.drawJpg(info.jpg, info.len, 0, 0, w, h, 0, 0, sc, sc)) {  // e.g. progressive JPEG
-          Serial.printf("[photo] %s: can't decode this JPEG\n", a.d.hex);
-          _photo.deleteSprite();
-        }
-      }
-      strlcpy(_photoHex, a.d.hex, sizeof _photoHex);  // decoded (or failed) once: don't retry every frame
+      if (_photo.createSprite(info.w, info.h))
+        _photo.pushImage(0, 0, info.w, info.h, (const lgfx::rgb565_t*)info.pix);
+      strlcpy(_photoHex, a.d.hex, sizeof _photoHex);
     }
     _hasPhoto = st == Feed::PHOTO_READY && _photo.getBuffer() && !strcmp(_photoHex, a.d.hex);
     if (st == Feed::PHOTO_READY && !_hasPhoto) st = Feed::PHOTO_FAILED;  // show the silhouette instead

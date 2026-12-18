@@ -4,6 +4,8 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <StreamUtils.h>
+#include <LovyanGFX.hpp>
+#include "stb_image.h"
 #include "config.h"
 #include "net.h"
 #include "settings/settings.h"
@@ -320,7 +322,8 @@ static volatile bool s_jobPhoto = false, s_photoReady = false;
 static int s_phIdx = -1;
 static uint8_t s_phResult = PHOTO_FAILED;
 static uint8_t* s_img = nullptr;  // the one image on screen (PSRAM)
-static size_t s_imgLen = 0;
+static uint16_t* s_pix = nullptr;  // decoded + scaled photo, RGB565 (PSRAM)
+static int s_pw = 0, s_ph = 0;
 static char s_imgHex[8] = "";
 static constexpr size_t IMG_MAX = 64 * 1024;
 
@@ -398,6 +401,9 @@ static void doPhoto() {
   HTTPClient http;
   photoHttp(http);
   if (!http.begin(tls, e.src)) return;  // image URL used unchanged, as the terms require
+  http.addHeader("Accept", "image/jpeg");
+  const char* ihdrs[] = {"Content-Type"};
+  http.collectHeaders(ihdrs, 1);
   int code = http.GET();
   if (code != 200) {
     Serial.printf("[photo] %s: image HTTP %d\n", e.hex, code);
@@ -409,10 +415,40 @@ static void doPhoto() {
   http.writeToStream(&out);
   http.end();
   if (out.overflow || out.len < 100) { Serial.printf("[photo] %s: bad image (%u B)\n", e.hex, (unsigned)out.len); return; }
-  s_imgLen = out.len;
+
+  // Planespotters thumbnails are progressive JPEGs: decode with stb_image, then scale to fit the frame.
+  uint32_t t0 = millis();
+  int w = 0, h = 0, n = 0;
+  uint8_t* rgb = stbi_load_from_memory(s_img, out.len, &w, &h, &n, 3);
+  if (!rgb) { Serial.printf("[photo] %s: decode failed (%s)\n", e.hex, stbi_failure_reason()); return; }
+  float sc = min(PHOTO_W / (float)w, PHOTO_H / (float)h);
+  int pw = max(1, (int)lroundf(w * sc)), ph = max(1, (int)lroundf(h * sc));
+  if (!s_pix) s_pix = (uint16_t*)ps_malloc(PHOTO_W * PHOTO_H * 2);
+  if (!s_pix) { stbi_image_free(rgb); return; }
+  for (int y = 0; y < ph; y++) {  // bilinear scaling
+    float fy = (y + 0.5f) / sc - 0.5f;
+    int y0 = constrain((int)fy, 0, h - 1), y1 = min(y0 + 1, h - 1);
+    float wy = constrain(fy - y0, 0.0f, 1.0f);
+    for (int x = 0; x < pw; x++) {
+      float fx = (x + 0.5f) / sc - 0.5f;
+      int x0 = constrain((int)fx, 0, w - 1), x1 = min(x0 + 1, w - 1);
+      float wx = constrain(fx - x0, 0.0f, 1.0f);
+      uint8_t c[3];
+      for (int k = 0; k < 3; k++) {
+        float a = rgb[(y0 * w + x0) * 3 + k] * (1 - wx) + rgb[(y0 * w + x1) * 3 + k] * wx;
+        float b = rgb[(y1 * w + x0) * 3 + k] * (1 - wx) + rgb[(y1 * w + x1) * 3 + k] * wx;
+        c[k] = (uint8_t)(a * (1 - wy) + b * wy + 0.5f);
+      }
+      s_pix[y * pw + x] = lgfx::color565(c[0], c[1], c[2]);
+    }
+  }
+  stbi_image_free(rgb);
+  s_pw = pw;
+  s_ph = ph;
   strlcpy(s_imgHex, e.hex, sizeof s_imgHex);
   s_phResult = PHOTO_READY;
-  Serial.printf("[photo] %s: %ux%u, %u bytes, by %s\n", e.hex, e.w, e.h, (unsigned)s_imgLen, e.by);
+  Serial.printf("[photo] %s: %dx%d -> %dx%d, %u bytes, decoded in %lu ms, by %s\n", e.hex, w, h, pw, ph,
+                (unsigned)out.len, (unsigned long)(millis() - t0), e.by);
 }
 
 uint8_t photo(const char* hex, PhotoInfo* info) {
@@ -434,10 +470,9 @@ uint8_t photo(const char* hex, PhotoInfo* info) {
   if (e->state == PHOTO_READY && strcmp(s_imgHex, hex) != 0) e->state = PHOTO_PENDING;
   if (e->state == PHOTO_FAILED && millis() - e->jsonMs > 60000) e->state = PHOTO_PENDING;
   if (info && e->state == PHOTO_READY) {
-    info->jpg = s_img;
-    info->len = s_imgLen;
-    info->w = e->w;
-    info->h = e->h;
+    info->pix = s_pix;
+    info->w = s_pw;
+    info->h = s_ph;
     info->by = e->by;
     info->link = e->link;
   }
@@ -447,7 +482,7 @@ uint8_t photo(const char* hex, PhotoInfo* info) {
 void releasePhoto() {
   if (s_jobPhoto) return;  // the task is still writing it; it will be replaced next time
   s_imgHex[0] = 0;
-  s_imgLen = 0;
+  s_pw = s_ph = 0;
 }
 
 static void taskMain(void*) {

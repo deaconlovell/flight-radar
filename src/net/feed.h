@@ -25,9 +25,9 @@ uint8_t route(const char* callsign, float lat, float lon, const char** text, boo
 // Photo of one airframe from planespotters.net (asked for on demand; one image held at a time,
 // only while it is on screen). Asking queues a download.
 enum PhotoState : uint8_t { PHOTO_NONE = 0, PHOTO_PENDING, PHOTO_LOADING, PHOTO_READY, PHOTO_NOPHOTO, PHOTO_FAILED };
+static constexpr int PHOTO_W = 150, PHOTO_H = 100;  // photos are scaled to fit this box
 struct PhotoInfo {
-  const uint8_t* jpg;
-  size_t len;
+  const uint16_t* pix;  // decoded RGB565, w x h (fits PHOTO_W x PHOTO_H)
   uint16_t w, h;
   const char* by;    // photographer: must be shown next to the photo
   const char* link;  // photo page: must be reachable in one step (we show a QR code)
