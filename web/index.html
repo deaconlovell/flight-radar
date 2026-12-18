@@ -180,6 +180,10 @@ svg{display:block;margin:6px auto}
 <div class="themes" id="themes"></div>
 <label>Sweep line</label>
 <select data-k="sweep"><option value="0">As the theme sets it</option><option value="1">Always on</option><option value="2">Off</option></select>
+<label>Night mode</label>
+<select data-k="autoNight"><option value="0">Off: always use the theme above</option><option value="1">Switch theme from sunset to sunrise</option></select>
+<label>Theme at night</label>
+<select data-k="nightTheme" id="nightTheme"></select>
 <label>Range when switched on</label>
 <select data-k="defaultRange" id="defRange"></select>
 </section>
@@ -284,6 +288,7 @@ function render(){
   d.innerHTML='<div class="dial" style="background:'+t.bg+';border-color:'+t.ring+'">'+t.alt.slice(1).map((c,k)=>'<i style="background:'+c+';left:'+[14,36,22,44][k]+'px;top:'+[16,12,38,32][k]+'px"></i>').join('')+'</div>'+esc(t.name);
   d.onclick=()=>set({theme:i});tg.appendChild(d)});
  tg.querySelectorAll('.theme').forEach(d=>d.classList.toggle('on',+d.dataset.i===S.s.theme));
+ const nt=$('#nightTheme');if(!nt.childElementCount)S.themes.forEach((t,i)=>nt.add(new Option(t.name||t,i)));nt.value=S.s.nightTheme;
  const dr=$('#defRange');if(!dr.childElementCount)S.ranges.forEach((r,i)=>dr.add(new Option(r,i)));dr.value=S.s.defaultRange}
 async function set(o){try{await api('/api/settings',o);Object.assign(S.s,o);render()}catch(e){alert('Could not save: '+e.message)}}
 $$('[data-k]').forEach(el=>el.onchange=()=>set({[el.dataset.k]:+el.value}));

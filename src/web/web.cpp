@@ -122,6 +122,8 @@ static void handleState() {
   s["catOther"] = (g_set.catMask >> 3) & 1;
   s["emergOnly"] = g_set.emergOnly ? 1 : 0;
   s["theme"] = g_set.theme;
+  s["autoNight"] = g_set.autoNight ? 1 : 0;
+  s["nightTheme"] = g_set.nightTheme;
   s["sweep"] = g_set.sweep;
   s["encReversed"] = g_set.encReversed;
   s["refreshSec"] = g_set.refreshSec;
@@ -271,6 +273,8 @@ static void handleSettings() {
     if (b[cats[i]].is<int>()) g_set.catMask = b[cats[i]].as<int>() ? (g_set.catMask | (1 << i)) : (g_set.catMask & ~(1 << i));
   if (b["emergOnly"].is<int>()) g_set.emergOnly = b["emergOnly"].as<int>() != 0;
   if (b["theme"].is<int>()) g_set.theme = constrain(b["theme"].as<int>(), 0, Themes::count() - 1);
+  if (b["autoNight"].is<int>()) g_set.autoNight = b["autoNight"].as<int>() != 0;
+  if (b["nightTheme"].is<int>()) g_set.nightTheme = constrain(b["nightTheme"].as<int>(), 0, Themes::count() - 1);
   if (b["sweep"].is<int>()) g_set.sweep = constrain(b["sweep"].as<int>(), 0, 2);
   if (b["refreshSec"].is<int>()) g_set.refreshSec = constrain(b["refreshSec"].as<int>(), MIN_REFRESH_S, 60);
   if (b["defaultRange"].is<int>()) g_set.defaultRange = constrain(b["defaultRange"].as<int>(), 0, RANGE_COUNT - 1);

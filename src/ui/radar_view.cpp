@@ -6,6 +6,7 @@
 #include "model/geo.h"
 #include "net/net.h"
 #include "net/feed.h"
+#include "map/mapdata.h"
 
 namespace Status {
 State get() {
@@ -24,6 +25,10 @@ static constexpr int CX = SCREEN_CX, CY = SCREEN_CY;
 static LGFX_Sprite s_base;  // background + rings + labels, rebuilt only when needed
 static bool s_baseOk = false;
 static uint32_t s_key = 0xFFFFFFFF;
+static LGFX_Sprite s_map;   // map + airports over a key colour, rebuilt only when needed
+static bool s_mapOk = false;
+static uint32_t s_mapKey = 0xFFFFFFFF;
+static constexpr uint16_t MAP_KEY = 0xF81F;  // transparent: no theme uses pure magenta for the map
 
 float rangeNm() { return RANGES_NM[g_set.rangeIdx % RANGE_COUNT]; }
 float pxPerNm() { return RANGE_PX / rangeNm(); }
@@ -64,6 +69,79 @@ void begin() {
   s_base.setColorDepth(16);
   s_baseOk = s_base.createSprite(SCREEN_W, SCREEN_H) != nullptr;
   if (!s_baseOk) Serial.println("!! radar base layer allocation failed");
+  s_map.setPsram(true);
+  s_map.setColorDepth(16);
+  s_mapOk = s_map.createSprite(SCREEN_W, SCREEN_H) != nullptr;
+}
+
+// Map outlines (and airports) centred on home, rotated by the facing direction.
+void drawMap(LGFX_Sprite& s, float ppn, float facingDeg, bool airports, bool largeOnly) {
+  if (!MapData::loaded()) return;
+  const Theme& t = Themes::cur();
+  const float k = ppn / MAP_UNITS_PER_NM;
+  const float fa = facingDeg * DEG_TO_RAD, c = cosf(fa) * k, sn = sinf(fa) * k;
+  const int16_t* P = MapData::points();
+  uint16_t colLine = G::c(t.map), colState = G::cm(t.bg, t.map, 0.55f);
+  const int W = SCREEN_W, H = SCREEN_H;
+  for (int li = 0; li < MapData::lineCount(); li++) {
+    const MapData::Line& L = MapData::line(li);
+    uint16_t col = L.layer == MapData::STATE ? colState : colLine;
+    int32_t px = 0, py = 0;
+    for (int i = 0; i < L.n; i++) {
+      float x = P[(L.first + i) * 2], y = P[(L.first + i) * 2 + 1];
+      int32_t sx = lroundf(CX + x * c - y * sn), sy = lroundf(CY - (x * sn + y * c));
+      // skip segments that are entirely off one side of the screen
+      if (i && !((px < 0 && sx < 0) || (px >= W && sx >= W) || (py < 0 && sy < 0) || (py >= H && sy >= H)))
+        s.drawLine(px, py, sx, sy, col);
+      px = sx;
+      py = sy;
+    }
+  }
+  if (!airports) return;
+  struct R { int16_t x, y, w; };
+  R placed[48];
+  int np = 0;
+  s.setFont(&fonts::Font0);
+  s.setTextDatum(middle_left);
+  uint16_t ac = G::c(t.airport), at = G::cm(t.bg, t.airport, 0.85f);
+  for (int pass = 2; pass >= 1; pass--) {  // large airports get their labels first
+    if (pass == 1 && largeOnly) break;
+    for (int i = 0; i < MapData::airportCount(); i++) {
+      const MapData::Airport& a = MapData::airport(i);
+      if (a.size != pass) continue;
+      float x = a.x, y = a.y;
+      float sx = CX + x * c - y * sn, sy = CY - (x * sn + y * c);
+      float dx = sx - CX, dy = sy - CY;
+      if (dx * dx + dy * dy > 112.0f * 112.0f) continue;
+      int ix = lroundf(sx), iy = lroundf(sy);
+      if (pass == 2) s.drawRect(ix - 2, iy - 2, 5, 5, ac);
+      else s.fillRect(ix - 1, iy - 1, 3, 3, ac);
+      int w = s.textWidth(a.code);
+      int lx = ix + 5;
+      if (lx + w > CX + G::halfChord(abs(iy - CY) + 4) - 4) lx = ix - 5 - w;
+      float ldx = lx + w / 2 - CX;
+      if (ldx * ldx + dy * dy > (SAFE_RADIUS - 4) * (SAFE_RADIUS - 4)) continue;
+      bool clash = false;
+      for (int k2 = 0; k2 < np && !clash; k2++)
+        clash = lx < placed[k2].x + placed[k2].w + 3 && lx + w + 3 > placed[k2].x && abs(iy - placed[k2].y) < 10;
+      if (clash || np >= 48) continue;
+      placed[np++] = {(int16_t)lx, (int16_t)iy, (int16_t)w};
+      s.setTextColor(at);
+      s.drawString(a.code, lx, iy);
+    }
+  }
+}
+
+static void ensureMap(uint8_t layer) {
+  bool want = layer >= 1 && MapData::loaded();
+  uint32_t key = want ? (MapData::version() * 2654435761u) ^ (Themes::curIndex() << 24) ^ (g_set.rangeIdx << 20) ^
+                            ((layer >= 2) << 19) ^ g_set.facing ^ 1
+                      : 0;
+  if (key == s_mapKey) return;
+  s_mapKey = key;
+  if (!want) return;
+  s_map.fillScreen(MAP_KEY);
+  drawMap(s_map, pxPerNm(), g_set.facing, layer >= 2, rangeNm() >= 50);
 }
 
 static void rings(LGFX_Sprite& s, const Theme& t) {
@@ -169,7 +247,14 @@ void draw(LGFX_Sprite& fb, uint32_t now, uint8_t layer) {
   if (sweep) drawSweep(fb, t, now);
   float sw = sweepAngle(now);
 
-  // layer 2/3 (map, airports) render from LittleFS data in stage 6
+  // map outlines and airports (layers 2 and 3 in the spec), cached; drawn over the sweep
+  if (layer >= 1 && s_mapOk) {
+    ensureMap(layer);
+    if (s_mapKey) {
+      s_map.pushSprite(&fb, 0, 0, MAP_KEY);
+      if (sweep) rings(fb, t);
+    }
+  }
 
   bool flashOn = (now / EMERGENCY_FLASH_MS) % 2 == 0;
   float altPhase = 0.5f + 0.5f * sinf(now * (TWO_PI / 6000.0f));  // ground "Alternate" fade

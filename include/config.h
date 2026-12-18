@@ -1,7 +1,7 @@
 #pragma once
 // All hardware pins and tunables live here. No credentials or locations in this file.
 
-#define FW_VERSION "0.5.0-stage5"
+#define FW_VERSION "0.6.0-stage6"
 
 // ---------------- Display (GC9A01 240x240, SPI, no MISO, no backlight) ----------------
 #define TFT_SCLK 4

@@ -21,6 +21,8 @@ struct AppSettings {
   uint8_t layer = 0;
   uint8_t defaultRange = DEFAULT_RANGE_IDX;
   uint8_t theme = 0;
+  bool autoNight = false;   // switch to nightTheme between sunset and sunrise
+  uint8_t nightTheme = 1;   // "Night"
   uint16_t facing = 0;  // degrees, compass direction that is "up" on screen
   uint8_t distUnit = DIST_NM, altUnit = ALT_FT, spdUnit = SPD_KT;
   bool encReversed = ENC_REVERSED;

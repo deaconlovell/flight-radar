@@ -4,6 +4,8 @@
 #include "ui.h"
 #include "gfx_util.h"
 #include "theme.h"
+#include "map/mapdata.h"
+#include "sys/sun.h"
 #include "radar_view.h"
 #include "settings/settings.h"
 #include "input/encoder.h"
@@ -330,6 +332,10 @@ static ListScreen s_settings("SETTINGS", {
      [](int) { g_set.defaultRange = (g_set.defaultRange + 1) % RANGE_COUNT; g_set.rangeIdx = g_set.defaultRange; }},
     {ListItem::CYCLE, "Knob", [] { return String(g_set.encReversed ? "Reversed" : "Normal"); },
      [](int) { g_set.encReversed = !g_set.encReversed; Encoder::setReversed(g_set.encReversed); }},
+    {ListItem::CYCLE, "Auto night", [] { return String(g_set.autoNight ? "On" : "Off"); },
+     [](int) { g_set.autoNight = !g_set.autoNight; }},
+    {ListItem::CYCLE, "Night theme", [] { return String(Themes::get(g_set.nightTheme).name); },
+     [](int) { g_set.nightTheme = (g_set.nightTheme + 1) % Themes::count(); }},
     {ListItem::CYCLE, "Sweep", [] { return onOff3(g_set.sweep); },
      [](int) { g_set.sweep = (g_set.sweep + 1) % 3; }},
     {ListItem::CYCLE, "Refresh", [] { return String(g_set.refreshSec) + " s"; },
@@ -422,6 +428,11 @@ static ListScreen s_info("INFO", {
     {ListItem::INFO, "Heap", [] { return String(ESP.getFreeHeap() / 1024) + " KB"; }},
     {ListItem::INFO, "PSRAM", [] { return String(ESP.getFreePsram() / 1024) + " KB"; }},
     {ListItem::INFO, "Frame rate", [] { return String(Display::fps(), 0) + " fps"; }},
+    {ListItem::INFO, "Map", [] { return MapData::status(); }},
+    {ListItem::INFO, "Sun", [] {
+       if (!g_set.hasHome || !Sun::timeValid()) return String("waiting for clock");
+       return String(String(Sun::isNight() ? "night" : "day") + (g_set.autoNight ? " (auto)" : ""));
+     }},
     {ListItem::INFO, "Firmware", [] { return String(FW_VERSION); }},
     {ListItem::INFO, "Aircraft data:"},
     {ListItem::INFO, "adsb.fi / adsb.lol /"},

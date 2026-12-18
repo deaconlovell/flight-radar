@@ -5,6 +5,8 @@
 #include "ui.h"
 #include "flow.h"
 #include "gfx_util.h"
+#include "radar_view.h"
+#include "map/mapdata.h"
 #include "theme.h"
 #include "radar_view.h"
 #include "settings/settings.h"
@@ -398,6 +400,27 @@ class FacingScreen : public Screen {
     plainBg(fb, t);
     const int R = 74;
     uint16_t ring = G::c(t.ring);
+    // the map around home, turning with the knob, so it can be matched to the room
+    bool map = MapData::loaded() && MapData::lineCount() > 0;
+    if (map) {
+      float dNm = 10;
+      const MapData::Airport* ap = MapData::nearestAirport(&dNm);
+      float range = constrain(ap ? dNm * 1.5f : 25.0f, 5.0f, 60.0f);  // nearest airport about 2/3 out
+      float ppn = (R + 8) / range;
+      RadarView::drawMap(fb, ppn, g_set.facing, false);
+      fb.fillArc(CX, CY, 121, R + 9, 0, 360, G::c(t.bg));  // keep the map inside the ring
+      if (ap) {
+        float fa = g_set.facing * DEG_TO_RAD, k = ppn / MAP_UNITS_PER_NM;
+        float ax = CX + (ap->x * cosf(fa) - ap->y * sinf(fa)) * k;
+        float ay = CY - (ap->x * sinf(fa) + ap->y * cosf(fa)) * k;
+        uint16_t apc = G::c(t.airport);
+        fb.drawRect(ax - 3, ay - 3, 7, 7, apc);
+        fb.setFont(&fonts::Font2);
+        fb.setTextDatum(middle_center);
+        fb.setTextColor(apc);
+        fb.drawString(ap->code, ax, ay + (ay < CY ? -11 : 11));
+      }
+    }
     fb.drawCircle(CX, CY, R + 8, ring);
     // compass rose turns opposite to the knob so the chosen direction ends up at the top
     for (int d = 0; d < 360; d += 15) {
@@ -424,7 +447,7 @@ class FacingScreen : public Screen {
                G::c(t.text), G::c(t.panel), G::c(t.ring), 8, 3);
     fb.setFont(&fonts::Font2);
     fb.setTextColor(G::c(t.dim));
-    fb.drawString("Turn, then press", CX, CY + 62);
+    fb.drawString(map ? "Match the map, then press" : "Turn, then press", CX, CY + 62);
   }
 };
 

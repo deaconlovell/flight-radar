@@ -1,5 +1,6 @@
 #include "theme.h"
 #include "settings/settings.h"
+#include "sys/sun.h"
 
 // To add a theme: append an entry here. Nothing else needs to change.
 static const Theme THEMES[] = {
@@ -31,7 +32,11 @@ static int s_preview = -1;
 namespace Themes {
 uint8_t count() { return N; }
 const Theme& get(uint8_t idx) { return THEMES[idx % N]; }
-uint8_t curIndex() { return s_preview >= 0 ? s_preview : g_set.theme % N; }
+uint8_t curIndex() {
+  if (s_preview >= 0) return s_preview;
+  if (g_set.autoNight && Sun::isNight()) return g_set.nightTheme % N;
+  return g_set.theme % N;
+}
 const Theme& cur() { return THEMES[curIndex()]; }
 void setPreview(int idx) { s_preview = idx < 0 ? -1 : idx % N; }
 bool sweepVisible() {

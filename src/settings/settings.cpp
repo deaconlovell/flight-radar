@@ -16,6 +16,8 @@ void load() {
   g_set.layer = s_prefs.getUChar("layer", g_set.layer) % LAYER_COUNT;
   g_set.defaultRange = s_prefs.getUChar("defRange", g_set.defaultRange) % RANGE_COUNT;
   g_set.theme = s_prefs.getUChar("theme", g_set.theme);
+  g_set.autoNight = s_prefs.getBool("autoNight", g_set.autoNight);
+  g_set.nightTheme = s_prefs.getUChar("nightTh", g_set.nightTheme);
   g_set.facing = s_prefs.getUShort("facing", g_set.facing) % 360;
   g_set.distUnit = s_prefs.getUChar("uDist", g_set.distUnit) % 3;
   g_set.altUnit = s_prefs.getUChar("uAlt", g_set.altUnit) % 2;
@@ -45,6 +47,8 @@ void saveNow() {
   s_prefs.putUChar("layer", g_set.layer);
   s_prefs.putUChar("defRange", g_set.defaultRange);
   s_prefs.putUChar("theme", g_set.theme);
+  s_prefs.putBool("autoNight", g_set.autoNight);
+  s_prefs.putUChar("nightTh", g_set.nightTheme);
   s_prefs.putUShort("facing", g_set.facing);
   s_prefs.putUChar("uDist", g_set.distUnit);
   s_prefs.putUChar("uAlt", g_set.altUnit);

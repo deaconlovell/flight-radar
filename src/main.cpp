@@ -10,6 +10,7 @@
 #include "settings/settings.h"
 #include "model/aircraft.h"
 #include "sim/simulator.h"
+#include "map/mapdata.h"
 #include "ui/radar_view.h"
 #include "ui/ui.h"
 #include "ui/flow.h"
@@ -61,6 +62,7 @@ void setup() {
   Encoder::begin();
   Encoder::setReversed(g_set.encReversed);
   bool fbOk = Display::begin();
+  MapData::begin();
   RadarView::begin();
   AircraftStore::begin();
   AircraftStore::setHome(SIM_HOME_LAT, SIM_HOME_LON);
@@ -90,6 +92,7 @@ void loop() {
 #endif
   Net::loop(now);
   Feed::loop(now);
+  MapData::loop();
   Web::loop();
   Flow::loop(now);
   AircraftStore::update(now);
