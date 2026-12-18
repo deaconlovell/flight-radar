@@ -1,7 +1,7 @@
 #pragma once
 // All hardware pins and tunables live here. No credentials or locations in this file.
 
-#define FW_VERSION "0.4.0-stage4"
+#define FW_VERSION "0.5.0-stage5"
 
 // ---------------- Display (GC9A01 240x240, SPI, no MISO, no backlight) ----------------
 #define TFT_SCLK 4
@@ -64,6 +64,9 @@ static constexpr float RANGES_NM[RANGE_COUNT] = {2, 5, 10, 25, 50, 100};
 #define AP_SSID "FlightRadar-Setup"       // open setup network
 #define AP_IP_BYTES 192, 168, 73, 1       // uncommon subnet: must not clash with home routers (192.168.0/1/4.x)
 #define USER_AGENT "FlightRadar-ESP32/" FW_VERSION " (desk flight radar gadget)"
+// planespotters.net requires a contact URL or email in the User-Agent (owner approved this one)
+#define PHOTO_CONTACT_URL "https://github.com/deaconlovell"
+#define PHOTO_USER_AGENT "FlightRadar-ESP32/" FW_VERSION " (desk flight radar; +" PHOTO_CONTACT_URL ")"
 #define WIFI_CONNECT_TIMEOUT_MS 20000     // a newly entered network must join within this
 #define WIFI_LOST_PORTAL_MS 120000        // saved network missing this long -> reopen setup portal
 #define WIFI_RETRY_MS 30000

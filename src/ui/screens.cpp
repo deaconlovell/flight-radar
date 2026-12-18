@@ -422,6 +422,7 @@ static ListScreen s_info("INFO", {
     {ListItem::INFO, "Aircraft data:"},
     {ListItem::INFO, "adsb.fi / adsb.lol /"},
     {ListItem::INFO, "airplanes.live"},
+    {ListItem::INFO, "Photos: planespotters.net"},
     {ListItem::INFO, "Map: Natural Earth,"},
     {ListItem::INFO, "OurAirports"},
 });

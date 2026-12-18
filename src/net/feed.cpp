@@ -303,9 +303,162 @@ uint8_t route(const char* cs, float lat, float lon, const char** text, bool* pla
   return e->state;
 }
 
+// ------------------------------------------------------------------ photos (planespotters.net)
+// Terms: credit the photographer next to the photo, give an obvious one-step link back (we show a
+// QR code), identify ourselves with a contact in the User-Agent, cache API JSON at most 24 h, and keep
+// the image only in memory while it is on screen.
+struct PhotoEntry {
+  char hex[8];
+  uint8_t state;
+  bool haveJson;
+  char src[168], link[136], by[48];
+  uint16_t w, h;
+  uint32_t jsonMs;
+};
+static PhotoEntry s_photos[6];
+static volatile bool s_jobPhoto = false, s_photoReady = false;
+static int s_phIdx = -1;
+static uint8_t s_phResult = PHOTO_FAILED;
+static uint8_t* s_img = nullptr;  // the one image on screen (PSRAM)
+static size_t s_imgLen = 0;
+static char s_imgHex[8] = "";
+static constexpr size_t IMG_MAX = 64 * 1024;
+
+// Collects an HTTP body into the PSRAM image buffer (HTTPClient::writeToStream handles chunking).
+class BufStream : public Stream {
+ public:
+  size_t len = 0;
+  bool overflow = false;
+  size_t write(uint8_t c) override { return write(&c, 1); }
+  size_t write(const uint8_t* b, size_t n) override {
+    if (len + n > IMG_MAX) { overflow = true; return 0; }
+    memcpy(s_img + len, b, n);
+    len += n;
+    return n;
+  }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override {}
+};
+
+static void photoHttp(HTTPClient& http) {
+  http.setTimeout(10000);
+  http.setConnectTimeout(6000);
+  http.useHTTP10(false);
+  http.setReuse(false);
+  http.setUserAgent(PHOTO_USER_AGENT);
+}
+
+static void doPhoto() {
+  PhotoEntry& e = s_photos[s_phIdx];
+  s_phResult = PHOTO_FAILED;
+  if (!e.haveJson || millis() - e.jsonMs > 24UL * 3600 * 1000) {
+    WiFiClientSecure tls;
+    tls.setInsecure();
+    HTTPClient http;
+    photoHttp(http);
+    char url[96];
+    snprintf(url, sizeof url, "https://api.planespotters.net/pub/photos/hex/%s", e.hex);
+    if (!http.begin(tls, url)) return;
+    int code = http.GET();
+    if (code != 200) {
+      Serial.printf("[photo] %s: API HTTP %d\n", e.hex, code);
+      http.end();
+      return;
+    }
+    String reply = http.getString();
+    http.end();
+    JsonDocument filter;
+    filter["photos"][0]["thumbnail"]["src"] = true;
+    filter["photos"][0]["thumbnail"]["size"] = true;
+    filter["photos"][0]["link"] = true;
+    filter["photos"][0]["photographer"] = true;
+    JsonDocument doc;
+    if (deserializeJson(doc, reply, DeserializationOption::Filter(filter))) return;
+    e.haveJson = true;
+    e.jsonMs = millis();
+    JsonObjectConst p = doc["photos"][0];
+    if (p.isNull() || !p["thumbnail"]["src"].is<const char*>()) {
+      e.src[0] = 0;
+    } else {
+      strlcpy(e.src, p["thumbnail"]["src"] | "", sizeof e.src);
+      strlcpy(e.link, p["link"] | "", sizeof e.link);
+      strlcpy(e.by, p["photographer"] | "", sizeof e.by);
+      e.w = p["thumbnail"]["size"]["width"] | 200;
+      e.h = p["thumbnail"]["size"]["height"] | 133;
+    }
+  }
+  if (!e.src[0]) { s_phResult = PHOTO_NOPHOTO; Serial.printf("[photo] %s: no photo\n", e.hex); return; }
+
+  if (!s_img) s_img = (uint8_t*)ps_malloc(IMG_MAX);
+  if (!s_img) return;
+  WiFiClientSecure tls;
+  tls.setInsecure();
+  HTTPClient http;
+  photoHttp(http);
+  if (!http.begin(tls, e.src)) return;  // image URL used unchanged, as the terms require
+  int code = http.GET();
+  if (code != 200) {
+    Serial.printf("[photo] %s: image HTTP %d\n", e.hex, code);
+    http.end();
+    return;
+  }
+  s_imgHex[0] = 0;
+  BufStream out;
+  http.writeToStream(&out);
+  http.end();
+  if (out.overflow || out.len < 100) { Serial.printf("[photo] %s: bad image (%u B)\n", e.hex, (unsigned)out.len); return; }
+  s_imgLen = out.len;
+  strlcpy(s_imgHex, e.hex, sizeof s_imgHex);
+  s_phResult = PHOTO_READY;
+  Serial.printf("[photo] %s: %ux%u, %u bytes, by %s\n", e.hex, e.w, e.h, (unsigned)s_imgLen, e.by);
+}
+
+uint8_t photo(const char* hex, PhotoInfo* info) {
+  if (!hex || !hex[0] || hex[0] == '~') return PHOTO_NOPHOTO;  // non-ICAO targets have no photos
+  PhotoEntry* e = nullptr;
+  PhotoEntry* oldest = &s_photos[0];
+  for (auto& p : s_photos) {
+    if (p.state && !strcmp(p.hex, hex)) { e = &p; break; }
+    if (!p.state || (oldest->state && p.jsonMs < oldest->jsonMs)) oldest = &p;
+  }
+  if (!e) {
+    if (s_jobPhoto && oldest == &s_photos[s_phIdx]) return PHOTO_PENDING;  // busy slot, ask again later
+    e = oldest;
+    memset(e, 0, sizeof *e);
+    strlcpy(e->hex, hex, sizeof e->hex);
+    e->state = PHOTO_PENDING;
+  }
+  // image no longer in memory (released, or another aircraft's took its place): fetch it again
+  if (e->state == PHOTO_READY && strcmp(s_imgHex, hex) != 0) e->state = PHOTO_PENDING;
+  if (e->state == PHOTO_FAILED && millis() - e->jsonMs > 60000) e->state = PHOTO_PENDING;
+  if (info && e->state == PHOTO_READY) {
+    info->jpg = s_img;
+    info->len = s_imgLen;
+    info->w = e->w;
+    info->h = e->h;
+    info->by = e->by;
+    info->link = e->link;
+  }
+  return e->state;
+}
+
+void releasePhoto() {
+  if (s_jobPhoto) return;  // the task is still writing it; it will be replaced next time
+  s_imgHex[0] = 0;
+  s_imgLen = 0;
+}
+
 static void taskMain(void*) {
   for (;;) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    if (s_jobPhoto) {
+      doPhoto();
+      s_photoReady = true;
+      s_busy = false;
+      continue;
+    }
     if (s_jobRoute) {
       doRoute();
       s_routeReady = true;
@@ -380,8 +533,27 @@ void loop(uint32_t now) {
         r.ms = now;
       }
   }
+  if (s_photoReady) {
+    s_photoReady = false;
+    s_jobPhoto = false;
+    PhotoEntry& e = s_photos[s_phIdx];
+    e.state = s_phResult;
+    if (s_phResult == PHOTO_FAILED) e.jsonMs = now;  // retry after a minute
+  }
   if (s_busy || !Net::online()) return;
-  // a route someone is looking at goes ahead of the next poll
+  // a photo or route someone is looking at goes ahead of the next poll
+  if (now - s_lastStartMs >= 1100) {
+    for (int i = 0; i < (int)(sizeof s_photos / sizeof s_photos[0]); i++)
+      if (s_photos[i].state == PHOTO_PENDING) {
+        s_photos[i].state = PHOTO_LOADING;
+        s_phIdx = i;
+        s_jobPhoto = true;
+        s_busy = true;
+        s_lastStartMs = now;
+        xTaskNotifyGive(s_task);
+        return;
+      }
+  }
   if (!s_jobRoute && now - s_lastStartMs >= 1100) {
     for (auto& r : s_routes)
       if (r.state == ROUTE_PENDING) {

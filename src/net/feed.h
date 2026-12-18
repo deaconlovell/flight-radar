@@ -21,4 +21,17 @@ int lastRadius();                 // nm asked for in the last request
 // Route of one aircraft (looked up on demand, cached by callsign). Asking queues a lookup.
 enum RouteState : uint8_t { ROUTE_NONE = 0, ROUTE_PENDING, ROUTE_FOUND, ROUTE_UNKNOWN, ROUTE_FAILED };
 uint8_t route(const char* callsign, float lat, float lon, const char** text, bool* plausible);
+
+// Photo of one airframe from planespotters.net (asked for on demand; one image held at a time,
+// only while it is on screen). Asking queues a download.
+enum PhotoState : uint8_t { PHOTO_NONE = 0, PHOTO_PENDING, PHOTO_LOADING, PHOTO_READY, PHOTO_NOPHOTO, PHOTO_FAILED };
+struct PhotoInfo {
+  const uint8_t* jpg;
+  size_t len;
+  uint16_t w, h;
+  const char* by;    // photographer: must be shown next to the photo
+  const char* link;  // photo page: must be reachable in one step (we show a QR code)
+};
+uint8_t photo(const char* hex, PhotoInfo* info);
+void releasePhoto();  // call when the photo leaves the screen
 }  // namespace Feed

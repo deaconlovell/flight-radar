@@ -8,6 +8,7 @@
 #include "model/aircraft.h"
 #include "model/actypes.h"
 #include "net/feed.h"
+#include "silhouette.h"
 
 static constexpr int CX = SCREEN_CX, CY = SCREEN_CY;
 
@@ -196,20 +197,33 @@ class AircraftScreen : public Screen {
 };
 
 // =====================================================================================
-// INFO VIEW
+// INFO VIEW: picture page -> photo link (QR) page -> details page. The knob moves between
+// them and scrolls the details; a short press goes back to browsing.
 // =====================================================================================
 class AircraftInfoScreen : public Screen {
+  enum Page : uint8_t { PICTURE, LINK, DETAILS };
+  int _page = PICTURE;
+  float _pagePos = 0;
   float _scroll = 0;
   int _target = 0, _rows = 0;
   uint32_t _last = 0;
-  char _lastName[40] = "";
-  static constexpr int WIN_TOP = CY - 30, WIN_BOT = CY + 74, ROW_H = 20;
+  bool _hasPhoto = false;
+  LGFX_Sprite _photo, _qr;
+  char _photoHex[8] = "", _qrFor[8] = "";
+  static constexpr int PAGE_H = 220;
+  static constexpr int WIN_TOP = CY - 30, WIN_BOT = CY + 74, ROW_H = 20, PIC_W = 150, PIC_H = 100;
 
   struct Row { String label, value; int8_t arrow; };
 
+  void freeImages() {
+    _photo.deleteSprite();
+    _qr.deleteSprite();
+    _photoHex[0] = _qrFor[0] = 0;
+    Feed::releasePhoto();
+  }
+
   void buildRows(const Aircraft& a, uint32_t now, std::vector<Row>& rows) {
     const AcReport& d = a.d;
-    // route
     String route = "-";
     if (d.flight[0]) {
       const char* txt = nullptr;
@@ -234,7 +248,7 @@ class AircraftInfoScreen : public Screen {
     rows.push_back({"Heading", isnan(d.track) ? String("-") : compass(d.track), 0});
     rows.push_back({"Distance", Units::dist(a.distNm), 0});
     rows.push_back({"Direction", compass(a.brg), 0});
-    rows.push_back({"", "", 0});  // gap before the details
+    rows.push_back({"", "", 0});
     rows.push_back({"Registration", d.reg[0] ? d.reg : "-", 0});
     rows.push_back({"Type code", d.type[0] ? d.type : "-", 0});
     rows.push_back({"Hex", d.hex, 0});
@@ -249,59 +263,142 @@ class AircraftInfoScreen : public Screen {
     rows.push_back({"Data age", String((int)age) + " s", 0});
   }
 
- public:
-  void enter() override { _scroll = 0; _target = 0; _last = millis(); }
-  void onRotate(int steps) override { _target = constrain(_target + steps, 0, max(0, _rows - 4)); }
-  void onPress() override { UI::go(ScreenId::Aircraft); }
-  bool timesOut() const override { return false; }
+  static void fitText(LGFX_Sprite& fb, const String& s, int y, int maxW) {
+    String v = s;
+    while (v.length() > 1 && fb.textWidth(v) > maxW) v.remove(v.length() - 1);
+    if (v.length() < s.length() && v.length() > 2) { v.remove(v.length() - 1); v += "."; }
+    fb.drawString(v, CX, y);
+  }
 
-  void draw(LGFX_Sprite& fb, uint32_t now) override {
-    const Theme& t = Themes::cur();
-    Aircraft* a = findHex(s_selHex);
-    if (!a) {
-      UI::toast("Lost contact");
-      UI::go(ScreenId::Aircraft);
-      screenFor(ScreenId::Aircraft)->draw(fb, now);
-      return;
-    }
-    float dt = (now - _last) / 1000.0f;
-    _last = now;
-    _scroll += (_target - _scroll) * min(1.0f, dt * 12);
+  void hint(LGFX_Sprite& fb, const Theme& t, int y, const char* txt) {
+    fb.setFont(&fonts::Font0);
+    fb.setTextDatum(middle_center);
+    fb.setTextColor(G::cm(t.bg, t.dim, 0.9f));
+    fb.drawString(txt, CX, y);
+    fb.fillTriangle(CX - 4, y + 6, CX + 4, y + 6, CX, y + 10, G::cm(t.bg, t.dim, 0.8f));
+  }
 
-    fb.fillScreen(G::c(t.bg));
-    fb.drawCircle(CX, CY, 117, G::cm(t.bg, t.ring, 0.6f));
-
-    // header: friendly name, then callsign (or the emergency, in red)
+  void drawPicture(LGFX_Sprite& fb, const Theme& t, const Aircraft& a, int dy, uint32_t now) {
     char name[40];
-    AcTypes::friendlyName(a->d, name, sizeof name);
+    AcTypes::friendlyName(a.d, name, sizeof name);
+    bool emerg = a.isEmergency();
+    fb.setTextDatum(middle_center);
+    fb.setFont(&fonts::FreeSansBold9pt7b);
+    int maxW = 2 * G::halfChord(72) - 12;
+    const char* top = emerg ? a.emergencyText() : name;
+    if (fb.textWidth(top) > maxW) fb.setFont(&fonts::Font2);
+    fb.setTextColor(G::c(emerg ? t.emergency : t.text));
+    fitText(fb, top, CY - 70 + dy, maxW);
+
+    Feed::PhotoInfo info{};
+    uint8_t st = Feed::photo(a.d.hex, &info);
+    if (st == Feed::PHOTO_READY && strcmp(_photoHex, a.d.hex) != 0) {  // decode once, keep while shown
+      float sc = min(PIC_W / (float)max<uint16_t>(info.w, 1), PIC_H / (float)max<uint16_t>(info.h, 1));
+      int w = lroundf(info.w * sc), h = lroundf(info.h * sc);
+      _photo.deleteSprite();
+      _photo.setPsram(true);
+      _photo.setColorDepth(16);
+      if (_photo.createSprite(w, h)) {
+        _photo.fillSprite(G::c(t.panel));
+        if (!_photo.drawJpg(info.jpg, info.len, 0, 0, w, h, 0, 0, sc, sc)) {  // e.g. progressive JPEG
+          Serial.printf("[photo] %s: can't decode this JPEG\n", a.d.hex);
+          _photo.deleteSprite();
+        }
+      }
+      strlcpy(_photoHex, a.d.hex, sizeof _photoHex);  // decoded (or failed) once: don't retry every frame
+    }
+    _hasPhoto = st == Feed::PHOTO_READY && _photo.getBuffer() && !strcmp(_photoHex, a.d.hex);
+    if (st == Feed::PHOTO_READY && !_hasPhoto) st = Feed::PHOTO_FAILED;  // show the silhouette instead
+
+    int pcy = CY - 8 + dy;
+    if (_hasPhoto) {
+      int w = _photo.width(), h = _photo.height();
+      _photo.pushSprite(&fb, CX - w / 2, pcy - h / 2);
+      fb.drawRoundRect(CX - w / 2 - 1, pcy - h / 2 - 1, w + 2, h + 2, 3, G::c(t.ring));
+      fb.setFont(&fonts::Font2);
+      fb.setTextDatum(middle_center);
+      fb.setTextColor(G::c(t.dim));
+      fitText(fb, String("Photo: ") + info.by, CY + 54 + dy, 2 * G::halfChord(54 + 8) - 10);
+      hint(fb, t, CY + 70 + dy, "turn for photo link");
+    } else {
+      fb.fillRoundRect(CX - PIC_W / 2, pcy - 42, PIC_W, 84, 10, G::c(t.panel));
+      Silhouette::Family fam = Silhouette::familyOf(a.d);
+      Silhouette::draw(fb, fam, CX, pcy + 4, 118, G::c(emerg ? t.emergency : t.highlight), G::c(t.panel));
+      fb.setFont(&fonts::Font2);
+      fb.setTextDatum(middle_center);
+      fb.setTextColor(G::c(t.dim));
+      const char* msg = st == Feed::PHOTO_PENDING || st == Feed::PHOTO_LOADING ? "Loading photo..."
+                        : st == Feed::PHOTO_FAILED                              ? "Photo unavailable"
+                                                                                : Silhouette::familyName(fam);
+      if (st == Feed::PHOTO_PENDING || st == Feed::PHOTO_LOADING) {  // gentle pulse while loading
+        float p = 0.55f + 0.45f * sinf(now * (TWO_PI / 1400.0f));
+        fb.setTextColor(G::cm(t.bg, t.dim, p));
+      }
+      fb.drawString(msg, CX, CY + 50 + dy);
+      hint(fb, t, CY + 70 + dy, "turn for details");
+    }
+  }
+
+  void drawLink(LGFX_Sprite& fb, const Theme& t, const Aircraft& a, int dy) {
+    Feed::PhotoInfo info{};
+    if (Feed::photo(a.d.hex, &info) != Feed::PHOTO_READY) return;
+    if (strcmp(_qrFor, a.d.hex) != 0) {
+      _qr.deleteSprite();
+      _qr.setPsram(true);
+      _qr.setColorDepth(16);
+      if (_qr.createSprite(112, 112)) {
+        _qr.fillSprite(TFT_WHITE);
+        _qr.qrcode(info.link, 0, 0, 112, 1, false);  // the photo page, unchanged from the API
+        strlcpy(_qrFor, a.d.hex, sizeof _qrFor);
+      }
+    }
+    fb.setTextDatum(middle_center);
+    fb.setFont(&fonts::FreeSansBold9pt7b);
+    fb.setTextColor(G::c(t.text));
+    fb.drawString("Full photo", CX, CY - 72 + dy);
+    int qy = CY - 6 + dy;
+    fb.fillRoundRect(CX - 62, qy - 62, 124, 124, 8, TFT_WHITE);
+    if (_qr.getBuffer()) _qr.pushSprite(&fb, CX - 56, qy - 56);
+    fb.setFont(&fonts::Font2);
+    fb.setTextColor(G::c(t.dim));
+    fb.drawString("Scan to open it", CX, CY + 66 + dy);
+    fb.setFont(&fonts::Font0);
+    fitText(fb, String("by ") + info.by + " - planespotters.net", CY + 82 + dy, 2 * G::halfChord(86) - 8);
+  }
+
+  void drawDetails(LGFX_Sprite& fb, const Theme& t, const Aircraft& a, int dy, uint32_t now) {
+    char name[40];
+    AcTypes::friendlyName(a.d, name, sizeof name);
     fb.setTextDatum(middle_center);
     fb.setFont(&fonts::FreeSansBold9pt7b);
     int maxW = 2 * G::halfChord(66 + 8) - 12;
     if (fb.textWidth(name) > maxW) fb.setFont(&fonts::FreeSans9pt7b);
     if (fb.textWidth(name) > maxW) fb.setFont(&fonts::Font2);
     fb.setTextColor(G::c(t.text));
-    fb.drawString(name, CX, CY - 64);
+    fitText(fb, name, CY - 64 + dy, maxW);
     fb.setFont(&fonts::Font2);
-    if (a->isEmergency()) {
+    if (a.isEmergency()) {
       fb.setTextColor(G::c(t.emergency));
-      fb.drawString(String(a->emergencyText()) + "  " + a->d.squawk, CX, CY - 44);
+      fb.drawString(String(a.emergencyText()) + "  " + a.d.squawk, CX, CY - 44 + dy);
     } else {
       fb.setTextColor(G::c(t.highlight));
-      fb.drawString(a->d.flight[0] ? a->d.flight : (a->d.reg[0] ? a->d.reg : a->d.hex), CX, CY - 44);
+      fb.drawString(a.d.flight[0] ? a.d.flight : (a.d.reg[0] ? a.d.reg : a.d.hex), CX, CY - 44 + dy);
     }
-    fb.drawFastHLine(CX - 50, CY - 34, 100, G::cm(t.bg, t.ring, 0.8f));
+    fb.drawFastHLine(CX - 50, CY - 34 + dy, 100, G::cm(t.bg, t.ring, 0.8f));
 
     std::vector<Row> rows;
     rows.reserve(18);
-    buildRows(*a, now, rows);
+    buildRows(a, now, rows);
     _rows = rows.size();
 
-    fb.setClipRect(0, WIN_TOP, SCREEN_W, WIN_BOT - WIN_TOP);
+    int top = max(0, WIN_TOP + dy), bot = min(SCREEN_H, WIN_BOT + dy);
+    if (bot <= top) return;
+    fb.setClipRect(0, top, SCREEN_W, bot - top);
     for (int i = 0; i < _rows; i++) {
-      int y = WIN_TOP + 10 + lroundf((i - _scroll) * ROW_H);
-      if (y < WIN_TOP - ROW_H || y > WIN_BOT + ROW_H) continue;
+      int y = WIN_TOP + 10 + lroundf((i - _scroll) * ROW_H) + dy;
+      if (y < top - ROW_H || y > bot + ROW_H) continue;
       const Row& r = rows[i];
-      if (!r.label.length()) {  // divider
+      if (!r.label.length()) {
         fb.drawFastHLine(CX - 30, y, 60, G::cm(t.bg, t.ring, 0.6f));
         continue;
       }
@@ -319,17 +416,79 @@ class AircraftInfoScreen : public Screen {
       fb.setTextDatum(middle_right);
       fb.setTextColor(G::c(t.text));
       fb.drawString(v, CX + half, y);
-      if (r.arrow) {  // climb / descent arrow left of the value
+      if (r.arrow) {
         int ax = CX + half - fb.textWidth(v) - 7;
         G::triangle(fb, ax, y, r.arrow > 0 ? 0 : 180, 5, G::c(t.highlight));
       }
     }
     fb.clearClipRect();
-
-    // "more below" hint
     if (_target < _rows - 4) {
-      int ay = WIN_BOT + 8;
+      int ay = WIN_BOT + 8 + dy;
       fb.fillTriangle(CX - 5, ay - 2, CX + 5, ay - 2, CX, ay + 3, G::cm(t.bg, t.dim, 0.8f));
+    }
+  }
+
+  int pageIndex(int page) const { return page == DETAILS && !_hasPhoto ? 1 : page; }  // LINK skipped without a photo
+
+ public:
+  void enter() override {
+    _page = PICTURE;
+    _pagePos = 0;
+    _scroll = 0;
+    _target = 0;
+    _hasPhoto = false;
+    _last = millis();
+    if (Aircraft* a = findHex(s_selHex)) {  // start both lookups straight away
+      Feed::photo(a->d.hex, nullptr);
+      if (a->d.flight[0]) Feed::route(a->d.flight, a->lat, a->lon, nullptr, nullptr);
+    }
+  }
+  void leave() override { freeImages(); }
+  void onRotate(int steps) override {
+    for (int i = 0; i < abs(steps); i++) {
+      if (steps > 0) {
+        if (_page == PICTURE) _page = _hasPhoto ? LINK : DETAILS;
+        else if (_page == LINK) _page = DETAILS;
+        else _target = min(_target + 1, max(0, _rows - 4));
+      } else {
+        if (_page == DETAILS && _target > 0) _target--;
+        else if (_page == DETAILS) _page = _hasPhoto ? LINK : PICTURE;
+        else if (_page == LINK) _page = PICTURE;
+      }
+    }
+  }
+  void onPress() override { UI::go(ScreenId::Aircraft); }
+  bool timesOut() const override { return false; }
+
+  void draw(LGFX_Sprite& fb, uint32_t now) override {
+    const Theme& t = Themes::cur();
+    Aircraft* a = findHex(s_selHex);
+    if (!a) {
+      UI::toast("Lost contact");
+      UI::go(ScreenId::Aircraft);
+      screenFor(ScreenId::Aircraft)->draw(fb, now);
+      return;
+    }
+    float dt = (now - _last) / 1000.0f;
+    _last = now;
+    float k = min(1.0f, dt * 12);
+    _scroll += (_target - _scroll) * k;
+    if (_page == LINK && !_hasPhoto) _page = DETAILS;  // photo went away
+    _pagePos += (pageIndex(_page) - _pagePos) * k;
+
+    fb.fillScreen(G::c(t.bg));
+    fb.drawCircle(CX, CY, 117, G::cm(t.bg, t.ring, 0.6f));
+    // pages stacked vertically; only the ones near the screen are drawn
+    int idx = 0;
+    for (int p = PICTURE; p <= DETAILS; p++) {
+      if (p == LINK && !_hasPhoto) continue;
+      int dy = lroundf((idx - _pagePos) * PAGE_H);
+      if (abs(dy) < PAGE_H) {
+        if (p == PICTURE) drawPicture(fb, t, *a, dy, now);
+        else if (p == LINK) drawLink(fb, t, *a, dy);
+        else drawDetails(fb, t, *a, dy, now);
+      }
+      idx++;
     }
   }
 };
