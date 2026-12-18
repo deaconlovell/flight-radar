@@ -10,6 +10,7 @@
 #include "settings/settings.h"
 #include "net/net.h"
 #include "net/worker.h"
+#include "net/feed.h"
 #include "web/web.h"
 #include "model/aircraft.h"
 #include "sim/simulator.h"
@@ -760,6 +761,7 @@ static void applyHome() {
 #if SIM_ENABLED
   Sim::setHome(lat, lon);
 #endif
+  Feed::homeChanged();
 }
 
 void loop(uint32_t now) {

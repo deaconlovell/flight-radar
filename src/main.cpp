@@ -1,5 +1,5 @@
 // Flight Radar — main loop.
-// Stage 3: setup portal, wizard, web settings, OTA (aircraft still simulated).
+// Stage 4: live aircraft data (airplanes.live / adsb.lol), filters, emergencies.
 // Serial commands: i = system info, r = reverse encoder, 1/2/4 = encoder steps per click, l = LED test.
 
 #include <Arduino.h>
@@ -15,6 +15,7 @@
 #include "ui/flow.h"
 #include "net/net.h"
 #include "net/worker.h"
+#include "net/feed.h"
 #include "web/web.h"
 
 static void handleSerial() {
@@ -69,6 +70,7 @@ void setup() {
   UI::begin();
   Net::begin();
   Worker::begin();
+  Feed::begin();
   Web::begin();
   Web::setOtaDraw(UI::drawOta);
   Flow::begin();
@@ -87,6 +89,7 @@ void loop() {
   Sim::loop(now);
 #endif
   Net::loop(now);
+  Feed::loop(now);
   Web::loop();
   Flow::loop(now);
   AircraftStore::update(now);

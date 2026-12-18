@@ -22,6 +22,19 @@ uint8_t Aircraft::altBand() const {
   return 4;
 }
 
+// ADS-B emitter categories: A1 light, A2 small, A3 large, A4 B757, A5 heavy, A6 high-performance,
+// A7 rotorcraft, B1 glider, B4 ultralight, B6 drone, C* ground vehicles/obstacles.
+uint8_t Aircraft::catGroup() const {
+  const char* c = d.cat;
+  if (c[0] == 'A') {
+    if (c[1] == '7') return CAT_HELI;
+    if (c[1] == '1') return CAT_LIGHT;
+    if (c[1] >= '2' && c[1] <= '6') return CAT_LARGE;
+  }
+  if (c[0] == 'B' && (c[1] == '1' || c[1] == '4')) return CAT_LIGHT;
+  return CAT_OTHER;
+}
+
 namespace AircraftStore {
 static Aircraft* s_ac = nullptr;
 static float s_homeLat = 0, s_homeLon = 0;
@@ -70,6 +83,12 @@ static void pushTrail(Aircraft& a, float lat, float lon) {
   a.trail[a.trailHead] = {lat, lon};
   a.trailHead = (a.trailHead + 1) % TRAIL_POINTS;
   if (a.trailLen < TRAIL_POINTS) a.trailLen++;
+}
+
+void clear() {
+  if (!s_ac) return;
+  for (int i = 0; i < MAX_AIRCRAFT; i++) s_ac[i].used = false;
+  s_count = s_emerg = 0;
 }
 
 void beginBatch() { s_batch++; }

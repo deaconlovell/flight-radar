@@ -1,7 +1,7 @@
 #pragma once
 // All hardware pins and tunables live here. No credentials or locations in this file.
 
-#define FW_VERSION "0.3.0-stage3"
+#define FW_VERSION "0.4.0-stage4"
 
 // ---------------- Display (GC9A01 240x240, SPI, no MISO, no backlight) ----------------
 #define TFT_SCLK 4
@@ -53,7 +53,7 @@ static constexpr float RANGES_NM[RANGE_COUNT] = {2, 5, 10, 25, 50, 100};
 #define GROUND_AUTO_MAX_NM 10   // "Auto" ground visibility: only at ranges <= this
 
 // ---------------- Simulator (stage 2 demo data) ----------------
-#define SIM_ENABLED 1
+#define SIM_ENABLED 0          // 1 = fake traffic instead of live data (demo / offline testing)
 #define SIM_HOME_LAT 41.8781f   // demo centre only; the real home is set in setup (stage 3)
 #define SIM_HOME_LON -87.6298f
 #define SIM_AIRCRAFT 32
@@ -72,6 +72,14 @@ static constexpr float RANGES_NM[RANGE_COUNT] = {2, 5, 10, 25, 50, 100};
 #define DEFAULT_REFRESH_S 9
 #define MIN_REFRESH_S 8
 #define NTP_SERVER "pool.ntp.org"
+
+// ---------------- Live aircraft data ----------------
+// Primary airplanes.live, fallback adsb.lol (same ADSBExchange v2 format). Both ~1 req/s max.
+#define FEED_MAX_RADIUS_NM 250
+#define FEED_RANGE_DEBOUNCE_MS 1200   // refetch this long after the knob stops changing range
+#define FEED_MIN_GAP_MS 2000          // never two requests closer than this
+#define FEED_BLOCK_MS (60UL * 60 * 1000)  // source refused us (401/403): use the other one this long
+#define FEED_BUSY_BLOCK_MS 60000      // source said "too many requests" (429)
 
 // ---------------- Misc ----------------
 #define SERIAL_BAUD 115200

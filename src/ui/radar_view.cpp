@@ -5,11 +5,17 @@
 #include "model/aircraft.h"
 #include "model/geo.h"
 #include "net/net.h"
+#include "net/feed.h"
 
 namespace Status {
 State get() {
   if (!Net::online()) return NO_WIFI;
-  return SIM_ENABLED ? SIM : OK;  // fetch OK/stale/error arrive with live data (stage 4)
+  if (SIM_ENABLED) return SIM;
+  uint32_t every = max<uint32_t>(g_set.refreshSec, MIN_REFRESH_S) * 1000UL;
+  uint32_t age = Feed::everOk() ? millis() - Feed::lastOkMs() : UINT32_MAX;
+  if (Feed::lastFailed() && age > 3 * every) return ERROR;  // red: no data for a while
+  if (age > every * 5 / 2) return STALE;                     // amber: late, or first poll pending
+  return OK;
 }
 }
 
@@ -37,8 +43,15 @@ bool projectLatLon(float lat, float lon, float& x, float& y) {
 }
 
 bool isVisible(const Aircraft& a, uint32_t now) {
-  if (a.isEmergency()) return true;  // emergencies always show
-  if (!a.d.ground) return true;
+  if (a.isEmergency()) return true;  // emergencies always show, whatever the filters
+  if (g_set.emergOnly) return false;
+  if (!(g_set.catMask & (1 << a.catGroup()))) return false;
+  if (!a.d.ground) {
+    if (!a.d.hasAlt) return true;  // unknown altitude: don't hide it
+    if (a.d.alt < ALT_MIN_FT[g_set.altMin % ALT_MIN_COUNT]) return false;
+    int32_t mx = ALT_MAX_FT[g_set.altMax % ALT_MAX_COUNT];
+    return !mx || a.d.alt <= mx;
+  }
   switch (g_set.groundVis) {
     case GROUND_NEVER: return false;
     case GROUND_AUTO: return rangeNm() <= GROUND_AUTO_MAX_NM;

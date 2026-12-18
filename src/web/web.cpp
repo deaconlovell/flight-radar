@@ -7,6 +7,7 @@
 #include "config.h"
 #include "index_html.h"
 #include "net/net.h"
+#include "net/feed.h"
 #include "net/worker.h"
 #include "settings/settings.h"
 #include "input/encoder.h"
@@ -97,6 +98,10 @@ static void handleState() {
   d["fw"] = FW_VERSION;
   d["setupDone"] = g_set.setupDone;
   d["aircraft"] = AircraftStore::count();
+  JsonObject f = d["feed"].to<JsonObject>();
+  f["source"] = Feed::sourceName();
+  f["ageS"] = Feed::everOk() ? (int)((millis() - Feed::lastOkMs()) / 1000) : -1;
+  f["error"] = Feed::lastError();
   JsonObject h = d["home"].to<JsonObject>();
   h["set"] = g_set.hasHome;
   h["lat"] = g_set.homeLat;
@@ -109,6 +114,13 @@ static void handleState() {
   s["spdUnit"] = g_set.spdUnit;
   s["groundVis"] = g_set.groundVis;
   s["groundStyle"] = g_set.groundStyle;
+  s["altMin"] = g_set.altMin;
+  s["altMax"] = g_set.altMax;
+  s["catLarge"] = (g_set.catMask >> 0) & 1;
+  s["catLight"] = (g_set.catMask >> 1) & 1;
+  s["catHeli"] = (g_set.catMask >> 2) & 1;
+  s["catOther"] = (g_set.catMask >> 3) & 1;
+  s["emergOnly"] = g_set.emergOnly ? 1 : 0;
   s["theme"] = g_set.theme;
   s["sweep"] = g_set.sweep;
   s["encReversed"] = g_set.encReversed;
@@ -252,6 +264,12 @@ static void handleSettings() {
   if (b["facing"].is<int>()) g_set.facing = ((b["facing"].as<int>() % 360) + 360) % 360;
   if (b["groundVis"].is<int>()) g_set.groundVis = constrain(b["groundVis"].as<int>(), 0, 3);
   if (b["groundStyle"].is<int>()) g_set.groundStyle = constrain(b["groundStyle"].as<int>(), 0, 2);
+  if (b["altMin"].is<int>()) g_set.altMin = constrain(b["altMin"].as<int>(), 0, ALT_MIN_COUNT - 1);
+  if (b["altMax"].is<int>()) g_set.altMax = constrain(b["altMax"].as<int>(), 0, ALT_MAX_COUNT - 1);
+  const char* cats[] = {"catLarge", "catLight", "catHeli", "catOther"};
+  for (int i = 0; i < 4; i++)
+    if (b[cats[i]].is<int>()) g_set.catMask = b[cats[i]].as<int>() ? (g_set.catMask | (1 << i)) : (g_set.catMask & ~(1 << i));
+  if (b["emergOnly"].is<int>()) g_set.emergOnly = b["emergOnly"].as<int>() != 0;
   if (b["theme"].is<int>()) g_set.theme = constrain(b["theme"].as<int>(), 0, Themes::count() - 1);
   if (b["sweep"].is<int>()) g_set.sweep = constrain(b["sweep"].as<int>(), 0, 2);
   if (b["refreshSec"].is<int>()) g_set.refreshSec = constrain(b["refreshSec"].as<int>(), MIN_REFRESH_S, 60);

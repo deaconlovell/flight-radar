@@ -37,6 +37,7 @@ button:disabled{opacity:.5}
 .results label{display:flex;gap:10px;align-items:flex-start;color:var(--tx);font-size:15px;padding:8px;border:1px solid var(--line);border-radius:10px;margin:6px 0}
 .results input{margin-top:4px}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:10px}
 .theme{border:2px solid var(--line);border-radius:12px;padding:8px;text-align:center;font-size:13px;cursor:pointer;background:#0e161e}
 .theme.on{border-color:var(--acc)}
@@ -157,7 +158,21 @@ svg{display:block;margin:6px auto}
 <select data-k="groundVis"><option value="0">Always</option><option value="1">Never</option><option value="2">Auto (only when zoomed in to 10 nm or less)</option><option value="3">Alternate (fade in and out)</option></select>
 <label>Style</label>
 <select data-k="groundStyle"><option value="0">Faded</option><option value="1">Outline only</option><option value="2">Small dot</option></select>
-<p class="note">More filters (altitude, aircraft type, emergencies only) arrive with live data.</p>
+</section>
+
+<section>
+<h2>Filters</h2>
+<p class="note">Planes in an emergency always show, whatever you pick here.</p>
+<div class="grid2">
+<div><label>Lowest altitude</label><select data-k="altMin"><option value="0">Any</option><option value="1">1,000 ft (300 m)</option><option value="2">2,000 ft (600 m)</option><option value="3">5,000 ft (1,500 m)</option><option value="4">10,000 ft (3,000 m)</option><option value="5">20,000 ft (6,100 m)</option></select></div>
+<div><label>Highest altitude</label><select data-k="altMax"><option value="0">2,000 ft (600 m)</option><option value="1">5,000 ft (1,500 m)</option><option value="2">10,000 ft (3,000 m)</option><option value="3">20,000 ft (6,100 m)</option><option value="4">30,000 ft (9,100 m)</option><option value="5">Any</option></select></div>
+<div><label>Airliners &amp; jets</label><select data-k="catLarge"><option value="1">Show</option><option value="0">Hide</option></select></div>
+<div><label>Light planes &amp; gliders</label><select data-k="catLight"><option value="1">Show</option><option value="0">Hide</option></select></div>
+<div><label>Helicopters</label><select data-k="catHeli"><option value="1">Show</option><option value="0">Hide</option></select></div>
+<div><label>Other / unknown</label><select data-k="catOther"><option value="1">Show</option><option value="0">Hide</option></select></div>
+</div>
+<label>Emergencies</label>
+<select data-k="emergOnly"><option value="0">Show all planes</option><option value="1">Show only planes in an emergency</option></select>
 </section>
 
 <section>

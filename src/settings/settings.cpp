@@ -24,6 +24,10 @@ void load() {
   g_set.sweep = s_prefs.getUChar("sweep", g_set.sweep) % 3;
   g_set.groundVis = s_prefs.getUChar("gVis", g_set.groundVis) % 4;
   g_set.groundStyle = s_prefs.getUChar("gStyle", g_set.groundStyle) % 3;
+  g_set.altMin = s_prefs.getUChar("altMin", g_set.altMin) % ALT_MIN_COUNT;
+  g_set.altMax = s_prefs.getUChar("altMax", g_set.altMax) % ALT_MAX_COUNT;
+  g_set.catMask = s_prefs.getUChar("catMask", g_set.catMask) & 0x0F;
+  g_set.emergOnly = s_prefs.getBool("emergOnly", g_set.emergOnly);
   g_set.refreshSec = constrain(s_prefs.getUChar("refresh", g_set.refreshSec), MIN_REFRESH_S, 60);
   g_set.setupDone = s_prefs.getBool("setupDone", false);
   g_set.hasHome = s_prefs.getBool("hasHome", false);
@@ -49,6 +53,10 @@ void saveNow() {
   s_prefs.putUChar("sweep", g_set.sweep);
   s_prefs.putUChar("gVis", g_set.groundVis);
   s_prefs.putUChar("gStyle", g_set.groundStyle);
+  s_prefs.putUChar("altMin", g_set.altMin);
+  s_prefs.putUChar("altMax", g_set.altMax);
+  s_prefs.putUChar("catMask", g_set.catMask);
+  s_prefs.putBool("emergOnly", g_set.emergOnly);
   s_prefs.putUChar("refresh", g_set.refreshSec);
   s_prefs.putBool("setupDone", g_set.setupDone);
   s_prefs.putBool("hasHome", g_set.hasHome);

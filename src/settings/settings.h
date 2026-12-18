@@ -10,6 +10,12 @@ enum GroundVis : uint8_t { GROUND_ALWAYS, GROUND_NEVER, GROUND_AUTO, GROUND_ALTE
 enum GroundStyle : uint8_t { GSTYLE_FADED, GSTYLE_OUTLINE, GSTYLE_DOT };
 enum PendingLoc : uint8_t { PEND_NONE, PEND_SEARCH, PEND_IP };
 
+// Altitude filter steps (feet). ALT_MAX_FT 0 = no upper limit.
+#define ALT_MIN_COUNT 6
+#define ALT_MAX_COUNT 6
+static constexpr int32_t ALT_MIN_FT[ALT_MIN_COUNT] = {0, 1000, 2000, 5000, 10000, 20000};
+static constexpr int32_t ALT_MAX_FT[ALT_MAX_COUNT] = {2000, 5000, 10000, 20000, 30000, 0};
+
 struct AppSettings {
   // persisted
   uint8_t layer = 0;
@@ -20,6 +26,11 @@ struct AppSettings {
   bool encReversed = ENC_REVERSED;
   uint8_t sweep = SWEEP_THEME;
   uint8_t groundVis = GROUND_AUTO, groundStyle = GSTYLE_FADED;
+  // filters
+  uint8_t altMin = 0;                 // index into ALT_MIN_FT
+  uint8_t altMax = ALT_MAX_COUNT - 1; // index into ALT_MAX_FT (last = no limit)
+  uint8_t catMask = 0x0F;             // bit per CatGroup
+  bool emergOnly = false;
   uint8_t refreshSec = DEFAULT_REFRESH_S;
   bool setupDone = false;
   // home location

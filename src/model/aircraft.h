@@ -4,7 +4,7 @@
 
 // One aircraft as reported by the data source (ADSBExchange v2 fields).
 struct AcReport {
-  char hex[7] = "";
+  char hex[8] = "";         // may start with ~ for non-ICAO (TIS-B) targets
   char flight[9] = "";
   char reg[10] = "";
   char type[5] = "";
@@ -28,6 +28,9 @@ struct AcReport {
   float seen = 0;
 };
 
+// Filter groups from the ADS-B emitter category.
+enum CatGroup : uint8_t { CAT_LARGE, CAT_LIGHT, CAT_HELI, CAT_OTHER };
+
 struct TrailPt { float lat, lon; };
 
 struct Aircraft {
@@ -49,6 +52,7 @@ struct Aircraft {
   bool isEmergency() const;
   const char* emergencyText() const;  // "HIJACK", "RADIO FAILURE", "EMERGENCY"
   uint8_t altBand() const;            // 0 ground .. 4 high
+  uint8_t catGroup() const;           // CAT_LARGE / CAT_LIGHT / CAT_HELI / CAT_OTHER
   const TrailPt& trailAt(int i) const { return trail[(trailHead + TRAIL_POINTS - trailLen + i) % TRAIL_POINTS]; }
 };
 
@@ -58,6 +62,7 @@ void setHome(float lat, float lon);
 float homeLat();
 float homeLon();
 
+void clear();                               // forget every aircraft (home moved)
 void beginBatch();                          // start of a poll result
 void put(const AcReport& r, uint32_t now);  // one aircraft from the poll
 void endBatch(uint32_t now);                // drop aircraft missing from consecutive polls

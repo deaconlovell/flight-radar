@@ -11,6 +11,7 @@
 #include "sys/sysinfo.h"
 #include "flow.h"
 #include "net/net.h"
+#include "net/feed.h"
 
 Screen* setupScreenFor(ScreenId id);  // screens_setup.cpp
 
@@ -31,7 +32,7 @@ class RadarScreen : public Screen {
     if (ni == g_set.rangeIdx) return;
     g_set.rangeIdx = ni;
     UI::toast(Units::dist(RadarView::rangeNm()), true);
-    // stage 4: schedule a refetch shortly after turning stops
+    Feed::rangeChanged(millis());  // refetch the wider/narrower area once turning stops
   }
   void onPress() override {
     g_set.layer = (g_set.layer + 1) % LAYER_COUNT;
@@ -304,6 +305,7 @@ static String compass(int deg) {
   return String(P[((deg + 22) % 360) / 45]) + "  " + String(deg);  // fonts are ASCII-only
 }
 static String onOff3(uint8_t v) { static const char* n[] = {"Theme", "On", "Off"}; return n[v % 3]; }
+static String catOn(uint8_t group) { return (g_set.catMask & (1 << group)) ? "Show" : "Hide"; }
 
 static RadarScreen s_radar;
 static MenuScreen s_menu;
@@ -351,7 +353,34 @@ static ListScreen s_filters("FILTERS", {
     {ListItem::CYCLE, "Style",
      [] { static const char* n[] = {"Faded", "Outline", "Dot"}; return String(n[g_set.groundStyle % 3]); },
      [](int) { g_set.groundStyle = (g_set.groundStyle + 1) % 3; }},
-    {ListItem::INFO, "More filters: stage 4"},
+    {ListItem::ADJUST, "Lowest",
+     [] { return g_set.altMin ? Units::alt(ALT_MIN_FT[g_set.altMin]) : String("Any"); },
+     [](int s) {
+       g_set.altMin = constrain((int)g_set.altMin + s, 0, ALT_MIN_COUNT - 1);
+       // keep min below max
+       while (ALT_MAX_FT[g_set.altMax] && ALT_MAX_FT[g_set.altMax] <= ALT_MIN_FT[g_set.altMin]) g_set.altMax++;
+     }},
+    {ListItem::ADJUST, "Highest",
+     [] { int32_t f = ALT_MAX_FT[g_set.altMax]; return f ? Units::alt(f) : String("Any"); },
+     [](int s) {
+       int v = constrain((int)g_set.altMax + s, 0, ALT_MAX_COUNT - 1);
+       if (ALT_MAX_FT[v] && ALT_MAX_FT[v] <= ALT_MIN_FT[g_set.altMin]) return;
+       g_set.altMax = v;
+     }},
+    {ListItem::CYCLE, "Airliners", [] { return catOn(CAT_LARGE); }, [](int) { g_set.catMask ^= 1 << CAT_LARGE; }},
+    {ListItem::CYCLE, "Light planes", [] { return catOn(CAT_LIGHT); }, [](int) { g_set.catMask ^= 1 << CAT_LIGHT; }},
+    {ListItem::CYCLE, "Helicopters", [] { return catOn(CAT_HELI); }, [](int) { g_set.catMask ^= 1 << CAT_HELI; }},
+    {ListItem::CYCLE, "Other", [] { return catOn(CAT_OTHER); }, [](int) { g_set.catMask ^= 1 << CAT_OTHER; }},
+    {ListItem::CYCLE, "Emergencies", [] { return String(g_set.emergOnly ? "Only" : "Always"); },
+     [](int) { g_set.emergOnly = !g_set.emergOnly; }},
+    {ListItem::ACTION, "Show everything", nullptr, nullptr, [] {
+       g_set.altMin = 0;
+       g_set.altMax = ALT_MAX_COUNT - 1;
+       g_set.catMask = 0x0F;
+       g_set.emergOnly = false;
+       Settings::touch();
+       UI::toast("Filters cleared");
+     }},
 });
 
 static ListScreen s_aircraft("AIRCRAFT", {
@@ -362,8 +391,29 @@ static ListScreen s_aircraft("AIRCRAFT", {
 
 static ListScreen s_info("INFO", {
     {ListItem::BACK, "Back"},
-    {ListItem::INFO, "Data", [] { return String("Simulated"); }},
-    {ListItem::INFO, "Aircraft", [] { return String(AircraftStore::count()); }},
+    {ListItem::INFO, "Data", [] {
+       if (SIM_ENABLED) return String("Simulated");
+       if (!Feed::everOk()) return String(Feed::lastFailed() ? "Error" : "Waiting");
+       return String(Feed::sourceName());
+     }},
+    {ListItem::INFO, "Updated", [] {
+       if (!Feed::everOk()) return String("never");
+       uint32_t s = (millis() - Feed::lastOkMs()) / 1000;
+       return String(s < 120 ? String(s) + " s ago" : String(s / 60) + " min ago");
+     }},
+    {ListItem::INFO, "Aircraft", [] {
+       int vis = 0;
+       uint32_t now = millis();
+       for (int i = 0; i < AircraftStore::capacity(); i++) {
+         Aircraft* a = AircraftStore::slot(i);
+         if (a && RadarView::isVisible(*a, now) && a->distNm <= RadarView::rangeNm()) vis++;
+       }
+       return String(vis) + " of " + String(AircraftStore::count());
+     }},
+    {ListItem::INFO, "Problem", [] {
+       const char* e = Feed::lastError();
+       return e[0] ? String(e).substring(0, 16) : String("none");
+     }},
     {ListItem::INFO, "Wi-Fi", [] { return Net::online() ? Net::ssid() : String("offline"); }},
     {ListItem::INFO, "Signal", [] { return Net::online() ? String(Net::rssi()) + " dBm" : String("-"); }},
     {ListItem::INFO, "Address", [] { return Net::online() ? Net::ip() : String("-"); }},
