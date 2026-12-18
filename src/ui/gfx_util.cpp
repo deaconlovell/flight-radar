@@ -29,6 +29,36 @@ void dim(LGFX_Sprite& s) {
   }
 }
 
+void marquee(LGFX_Sprite& s, const char* txt, int x0, int y, int w, uint8_t align) {
+  if (w <= 4 || !txt || !txt[0]) return;
+  int tw = s.textWidth(txt);
+  if (tw <= w) {  // fits: plain text
+    s.setTextDatum(align == 0 ? middle_left : align == 2 ? middle_right : middle_center);
+    s.drawString(txt, align == 0 ? x0 : align == 2 ? x0 + w : x0 + w / 2, y);
+    return;
+  }
+  // too long: clip to the box and glide back and forth, pausing at each end
+  int h = s.fontHeight();
+  int32_t cx, cy, cw, ch;
+  s.getClipRect(&cx, &cy, &cw, &ch);
+  int nx = max<int>(x0, cx), ny = max<int>(y - h / 2 - 2, cy);
+  int nr = min<int>(x0 + w, cx + cw), nb = min<int>(y + h / 2 + 3, cy + ch);
+  if (nr <= nx || nb <= ny) return;
+  s.setClipRect(nx, ny, nr - nx, nb - ny);
+  const uint32_t PAUSE = 1400, PX_PER_S = 28;
+  int over = tw - w + 2;
+  uint32_t glide = over * 1000UL / PX_PER_S;
+  uint32_t t = millis() % (2 * (PAUSE + glide));
+  int off;
+  if (t < PAUSE) off = 0;
+  else if (t < PAUSE + glide) off = (t - PAUSE) * PX_PER_S / 1000;
+  else if (t < 2 * PAUSE + glide) off = over;
+  else off = over - (int)((t - 2 * PAUSE - glide) * PX_PER_S / 1000);
+  s.setTextDatum(middle_left);
+  s.drawString(txt, x0 - off, y);
+  s.setClipRect(cx, cy, cw, ch);
+}
+
 void textBox(LGFX_Sprite& s, const char* txt, int cx, int cy, const lgfx::IFont* f, uint16_t fg,
              uint16_t bg, uint16_t border, int padX, int padY) {
   s.setFont(f);
@@ -39,8 +69,7 @@ void textBox(LGFX_Sprite& s, const char* txt, int cx, int cy, const lgfx::IFont*
   s.fillRoundRect(cx - w / 2, cy - h / 2, w, h, 6, bg);
   s.drawRoundRect(cx - w / 2, cy - h / 2, w, h, 6, border);
   s.setTextColor(fg);
-  s.setTextDatum(middle_center);
-  s.drawString(txt, cx, cy + 1);
+  marquee(s, txt, cx - w / 2 + padX, cy + 1, w - padX * 2, 1);  // scrolls if it doesn't fit
 }
 
 void chevronLeft(LGFX_Sprite& s, int x, int y, int h, uint16_t col) {

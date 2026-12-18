@@ -29,7 +29,7 @@ static const char* LAYER_NAMES[LAYER_COUNT] = {"Radar only", "+ Map outlines", "
 class RadarScreen : public Screen {
  public:
   void onRotate(int steps) override {
-    int ni = constrain((int)g_set.rangeIdx + steps, 0, RANGE_COUNT - 1);
+    int ni = constrain((int)g_set.rangeIdx - steps, 0, RANGE_COUNT - 1);
     if (ni == g_set.rangeIdx) return;
     g_set.rangeIdx = ni;
     UI::toast(Units::dist(RadarView::rangeNm()), true);
@@ -252,7 +252,7 @@ class ListScreen : public Screen {
     fb.setFont(&fonts::FreeSansBold9pt7b);
     fb.setTextDatum(middle_center);
     fb.setTextColor(G::c(t.highlight));
-    fb.drawString(_title, CX, CY - 62);
+    G::marquee(fb, _title, CX - G::halfChord(70) + 12, CY - 62, 2 * G::halfChord(70) - 24);
     fb.drawFastHLine(CX - 40, CY - 50, 80, G::cm(t.bg, t.ring, 0.8f));
 
     const int rowH = 30, baseY = CY + 10;
@@ -284,16 +284,20 @@ class ListScreen : public Screen {
       String val = it.value ? it.value() : String();
       if (!val.length()) {  // label only, centred
         if (it.kind == ListItem::INFO) fb.setFont(&fonts::Font2);
-        fb.setTextDatum(middle_center);
-        fb.drawString(it.label, CX, y);
+        G::marquee(fb, it.label, CX - half + 8, y, half * 2 - 16);
         continue;
       }
-      fb.setTextDatum(middle_left);
-      fb.drawString(it.label, CX - half + 8, y);
       if (sel && _editing) val = "< " + val + " >";
+      // label left, value right; when both don't fit, each gets a share and scrolls within it
+      int avail = half * 2 - 16, gap = 8;
+      int lw = fb.textWidth(it.label), vw = fb.textWidth(val);
+      if (lw + vw + gap > avail) {
+        lw = min(lw, max(avail - vw - gap, avail * 45 / 100));
+        vw = avail - lw - gap;
+      }
+      G::marquee(fb, it.label, CX - half + 8, y, lw, 0);
       fb.setTextColor(vc);
-      fb.setTextDatum(middle_right);
-      fb.drawString(val, CX + half - 8, y);
+      G::marquee(fb, val, CX + half - 8 - vw, y, vw, 2);
     }
   }
 };
@@ -407,18 +411,18 @@ static ListScreen s_info("INFO", {
      }},
     {ListItem::INFO, "Problem", [] {
        const char* e = Feed::lastError();
-       return e[0] ? String(e).substring(0, 16) : String("none");
+       return e[0] ? String(e) : String("none");
      }},
     {ListItem::INFO, "Wi-Fi", [] { return Net::online() ? Net::ssid() : String("offline"); }},
     {ListItem::INFO, "Signal", [] { return Net::online() ? String(Net::rssi()) + " dBm" : String("-"); }},
     {ListItem::INFO, "Address", [] { return Net::online() ? Net::ip() : String("-"); }},
     {ListItem::INFO, "flightradar.local"},
-    {ListItem::INFO, "Location", [] { return g_set.hasHome ? String(g_set.homeName).substring(0, 14) : String("not set"); }},
+    {ListItem::INFO, "Location", [] { return g_set.hasHome ? String(g_set.homeName) : String("not set"); }},
     {ListItem::INFO, "Uptime", [] { return SysInfo::uptime(); }},
     {ListItem::INFO, "Heap", [] { return String(ESP.getFreeHeap() / 1024) + " KB"; }},
     {ListItem::INFO, "PSRAM", [] { return String(ESP.getFreePsram() / 1024) + " KB"; }},
     {ListItem::INFO, "Frame rate", [] { return String(Display::fps(), 0) + " fps"; }},
-    {ListItem::INFO, "Firmware", [] { return String(FW_VERSION).substring(0, 5); }},
+    {ListItem::INFO, "Firmware", [] { return String(FW_VERSION); }},
     {ListItem::INFO, "Aircraft data:"},
     {ListItem::INFO, "adsb.fi / adsb.lol /"},
     {ListItem::INFO, "airplanes.live"},

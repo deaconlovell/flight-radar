@@ -25,12 +25,6 @@ static void plainBg(LGFX_Sprite& fb, const Theme& t) {
   fb.drawCircle(CX, CY, 117, G::cm(t.bg, t.ring, 0.6f));
 }
 
-static String fit(LGFX_Sprite& fb, String s, int maxW) {
-  if (fb.textWidth(s) <= maxW) return s;
-  while (s.length() > 1 && fb.textWidth(s + "..") > maxW) s.remove(s.length() - 1);
-  return s + "..";
-}
-
 // Centred, word-wrapped text that respects the round safe area. Returns the next free y.
 static int wrap(LGFX_Sprite& fb, const String& text, int y, int lineH, uint16_t col, int maxLines = 4) {
   fb.setTextColor(col);
@@ -48,8 +42,8 @@ static int wrap(LGFX_Sprite& fb, const String& text, int y, int lineH, uint16_t 
       if (k >= n) break;
     }
     String line = text.substring(i, lineEnd);
-    if (lines == maxLines - 1 && lineEnd < n) line = fit(fb, text.substring(i), maxW);
-    fb.drawString(fit(fb, line, maxW), CX, y);
+    if (lines == maxLines - 1 && lineEnd < n) line = text.substring(i);  // last line: scroll the rest
+    G::marquee(fb, line, CX - maxW / 2, y, maxW);
     y += lineH;
     lines++;
     i = lineEnd + 1;
@@ -94,7 +88,7 @@ static void title(LGFX_Sprite& fb, const char* s, int y, uint16_t col) {
   if (fb.textWidth(s) > maxW) fb.setFont(&fonts::Font2);
   fb.setTextDatum(middle_center);
   fb.setTextColor(col);
-  fb.drawString(s, CX, y);
+  G::marquee(fb, s, CX - maxW / 2, y, maxW);
 }
 
 static constexpr int TITLE_Y = CY - 58;  // lowest point of the dome's clear area used for titles
@@ -195,7 +189,7 @@ class WifiStatusScreen : public Screen {
         fb.drawString("Connecting to", CX, CY - 56);
         fb.setFont(&fonts::FreeSansBold9pt7b);
         fb.setTextColor(G::c(t.text));
-        fb.drawString(fit(fb, ssid, 150), CX, CY - 36);
+        G::marquee(fb, ssid, CX - 75, CY - 36, 150);
         spinner(fb, CX, CY + 10, 20, now, G::c(t.highlight), G::c(t.ring));
         fb.setFont(&fonts::Font2);
         wrap(fb, "This takes a few seconds", CY + 50, 16, G::c(t.dim), 1);
@@ -272,12 +266,12 @@ class ChoiceScreen : public Screen {
         fb.drawRoundRect(CX - half, ry - h / 2, half * 2, h, 8, G::c(t.highlight));
         fb.setTextColor(G::c(t.text));
         int ly = ry - ((int)lines.size() - 1) * lineH / 2;
-        for (auto& l : lines) { fb.drawString(fit(fb, l, half * 2 - 12), CX, ly); ly += lineH; }
+        for (auto& l : lines) { G::marquee(fb, l, CX - half + 6, ly, half * 2 - 12); ly += lineH; }
       } else {
         int half = G::halfChord(abs(ry - CY) + 12) - 6;
         if (half < 30) continue;
         fb.setTextColor(G::cm(t.bg, t.text, 0.55f));
-        fb.drawString(fit(fb, _opts[i], half * 2 - 14), CX, ry);
+        G::marquee(fb, _opts[i], CX - half + 7, ry, half * 2 - 14);
       }
     }
   }
@@ -306,7 +300,7 @@ class ChoiceScreen : public Screen {
       String rest;
       for (int j = maxLines - 1; j < (int)out.size(); j++) rest += (rest.length() ? " " : "") + out[j];
       out.resize(maxLines);
-      out[maxLines - 1] = rest;  // fit() trims it with ".."
+      out[maxLines - 1] = rest;  // the last line scrolls
     }
     return out;
   }

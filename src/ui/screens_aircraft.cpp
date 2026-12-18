@@ -173,7 +173,7 @@ class AircraftScreen : public Screen {
 
     // label once the ring has arrived
     if (!_anim) {
-      char name[40];
+      char name[64];
       if (emerg) strlcpy(name, a->emergencyText(), sizeof name);
       else AcTypes::friendlyName(a->d, name, sizeof name);
       fb.setFont(&fonts::Font2);
@@ -264,10 +264,7 @@ class AircraftInfoScreen : public Screen {
   }
 
   static void fitText(LGFX_Sprite& fb, const String& s, int y, int maxW) {
-    String v = s;
-    while (v.length() > 1 && fb.textWidth(v) > maxW) v.remove(v.length() - 1);
-    if (v.length() < s.length() && v.length() > 2) { v.remove(v.length() - 1); v += "."; }
-    fb.drawString(v, CX, y);
+    G::marquee(fb, s, CX - maxW / 2, y, maxW);  // scrolls if too long
   }
 
   void hint(LGFX_Sprite& fb, const Theme& t, int y, const char* txt) {
@@ -279,7 +276,7 @@ class AircraftInfoScreen : public Screen {
   }
 
   void drawPicture(LGFX_Sprite& fb, const Theme& t, const Aircraft& a, int dy, uint32_t now) {
-    char name[40];
+    char name[64];
     AcTypes::friendlyName(a.d, name, sizeof name);
     bool emerg = a.isEmergency();
     fb.setTextDatum(middle_center);
@@ -360,7 +357,7 @@ class AircraftInfoScreen : public Screen {
   }
 
   void drawDetails(LGFX_Sprite& fb, const Theme& t, const Aircraft& a, int dy, uint32_t now) {
-    char name[40];
+    char name[64];
     AcTypes::friendlyName(a.d, name, sizeof name);
     fb.setTextDatum(middle_center);
     fb.setFont(&fonts::FreeSansBold9pt7b);
@@ -372,10 +369,10 @@ class AircraftInfoScreen : public Screen {
     fb.setFont(&fonts::Font2);
     if (a.isEmergency()) {
       fb.setTextColor(G::c(t.emergency));
-      fb.drawString(String(a.emergencyText()) + "  " + a.d.squawk, CX, CY - 44 + dy);
+      fitText(fb, String(a.emergencyText()) + "  " + a.d.squawk, CY - 44 + dy, 2 * G::halfChord(44 + 8) - 16);
     } else {
       fb.setTextColor(G::c(t.highlight));
-      fb.drawString(a.d.flight[0] ? a.d.flight : (a.d.reg[0] ? a.d.reg : a.d.hex), CX, CY - 44 + dy);
+      fitText(fb, a.d.flight[0] ? a.d.flight : (a.d.reg[0] ? a.d.reg : a.d.hex), CY - 44 + dy, 2 * G::halfChord(44 + 8) - 16);
     }
     fb.drawFastHLine(CX - 50, CY - 34 + dy, 100, G::cm(t.bg, t.ring, 0.8f));
 
@@ -402,15 +399,12 @@ class AircraftInfoScreen : public Screen {
       fb.setTextColor(G::c(t.dim));
       fb.drawString(r.label, CX - half, y);
       int lw = fb.textWidth(r.label) + 8;
-      String v = r.value;
       int room = 2 * half - lw - (r.arrow ? 10 : 0);
-      while (v.length() > 1 && fb.textWidth(v) > room) v.remove(v.length() - 1);
-      if (v.length() < r.value.length() && v.length() > 2) { v.remove(v.length() - 1); v += "."; }
-      fb.setTextDatum(middle_right);
+      int vw = min(fb.textWidth(r.value), room);
       fb.setTextColor(G::c(t.text));
-      fb.drawString(v, CX + half, y);
+      G::marquee(fb, r.value, CX + half - room, y, room, 2);  // long values scroll
       if (r.arrow) {
-        int ax = CX + half - fb.textWidth(v) - 7;
+        int ax = CX + half - vw - 7;
         G::triangle(fb, ax, y, r.arrow > 0 ? 0 : 180, 5, G::c(t.highlight));
       }
     }
